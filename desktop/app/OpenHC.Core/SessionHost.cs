@@ -7,7 +7,7 @@ namespace OpenHC.Core;
 /// Kotlin 协议核心的 C# 门面。协议、认证、保活、投屏协商都在 IKVM 转出来的程序集里，
 /// 这里只负责构造配置、转发事件和把 UI 的指针事件交给桥接层。
 /// </summary>
-public sealed class SessionHost : DesktopListener, TrustPersistence
+public sealed class SessionHost : ISessionHost, DesktopListener, TrustPersistence
 {
     private readonly DesktopConfig _config;
     private readonly DesktopSession _session;

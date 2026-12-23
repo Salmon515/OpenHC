@@ -1,0 +1,511 @@
+using System.Buffers.Binary;
+using System.Collections.Concurrent;
+using System.IO;
+using System.Net.Sockets;
+using System.Runtime.InteropServices;
+using InTheHand.Net;
+using InTheHand.Net.Bluetooth;
+using InTheHand.Net.Sockets;
+
+namespace OpenHC.Desktop.Wireless;
+
+/// <summary>
+/// Windows 蓝牙 RFCOMM 服务端：
+/// - 控制服务（needChannelNumber=false）用 32feet/WinRT，带 SDP 记录，手机扫码后按 UUID 找过来；
+/// - 认证子通道（needChannelNumber=true）用原生 Winsock，显式绑定一个空闲通道（6～30），把通道号告诉手机。
+/// 每个监听只接受一条连接；数据读写各自线程。
+/// </summary>
+internal sealed class BluetoothRfcommServer : IDisposable
+{
+    private readonly Action<int, int> _onListening;
+    private readonly Action<int, string> _onAccepted;
+    private readonly Action<int, byte[]> _onData;
+    private readonly Action<int> _onClosed;
+    private readonly Action<int, string> _onError;
+
+    private readonly object _gate = new();
+    private readonly Dictionary<int, ManagedListener> _managed = new();
+    private readonly Dictionary<int, RawListener> _raw = new();
+    private readonly Dictionary<int, RfcommConnection> _connections = new();
+
+    public BluetoothRfcommServer(
+        Action<int, int> onListening,
+        Action<int, string> onAccepted,
+        Action<int, byte[]> onData,
+        Action<int> onClosed,
+        Action<int, string> onError)
+    {
+        _onListening = onListening;
+        _onAccepted = onAccepted;
+        _onData = onData;
+        _onClosed = onClosed;
+        _onError = onError;
+    }
+
+    /// <summary>电脑蓝牙适配器的真实公共地址，`AA:BB:CC:DD:EE:FF`；没有蓝牙或蓝牙关闭时返回 null。</summary>
+    public static string? LocalAddress()
+    {
+        try
+        {
+            var radio = BluetoothRadio.Default;
+            return radio == null ? null : FormatBluetooth(radio.LocalAddress.ToString());
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    public void Listen(int id, string uuid, int acceptId, bool needChannelNumber, string serviceName)
+    {
+        try
+        {
+            if (needChannelNumber) StartRaw(id, acceptId);
+            else StartManaged(id, Guid.Parse(uuid), acceptId, serviceName);
+        }
+        catch (Exception e)
+        {
+            _onError(id, "开蓝牙监听失败：" + e.Message);
+        }
+    }
+
+    private void StartManaged(int id, Guid uuid, int acceptId, string serviceName)
+    {
+        var listener = new BluetoothListener(uuid) { ServiceName = serviceName };
+        listener.Start();
+        var entry = new ManagedListener(listener);
+        lock (_gate) _managed[id] = entry;
+        _onListening(id, 0);
+        var thread = new Thread(() => AcceptManaged(entry, acceptId))
+        {
+            IsBackground = true,
+            Name = "OpenHC-BtAccept",
+        };
+        entry.Thread = thread;
+        thread.Start();
+    }
+
+    private void AcceptManaged(ManagedListener entry, int acceptId)
+    {
+        try
+        {
+            var client = entry.Listener.AcceptBluetoothClient();
+            if (entry.Closed)
+            {
+                client.Dispose();
+                return;
+            }
+            // 只接受一条；SDP 记录可以撤掉了，手机已经在连接上了。
+            try { entry.Listener.Stop(); } catch { }
+            var address = PeerAddress(client);
+            _onAccepted(acceptId, address);
+            var stream = client.GetStream();
+            var connection = new RfcommConnection(acceptId, new StreamIo(stream, client), _onData, _onClosed, _onError);
+            lock (_gate) _connections[acceptId] = connection;
+            connection.Start();
+        }
+        catch (Exception e)
+        {
+            if (!entry.Closed) _onError(acceptId, "蓝牙接受连接失败：" + e.Message);
+        }
+    }
+
+    private void StartRaw(int id, int acceptId)
+    {
+        var listener = new RawListener(6, 30);
+        lock (_gate) _raw[id] = listener;
+        _onListening(id, listener.Channel);
+        var thread = new Thread(() => AcceptRaw(listener, acceptId))
+        {
+            IsBackground = true,
+            Name = "OpenHC-BtRawAccept",
+        };
+        listener.Thread = thread;
+        thread.Start();
+    }
+
+    private void AcceptRaw(RawListener listener, int acceptId)
+    {
+        try
+        {
+            var socket = listener.Accept();
+            if (socket == IntPtr.Zero || listener.Closed) return;
+            var address = RawListener.PeerAddress(socket);
+            _onAccepted(acceptId, address);
+            var connection = new RfcommConnection(acceptId, new RawIo(socket), _onData, _onClosed, _onError);
+            lock (_gate) _connections[acceptId] = connection;
+            connection.Start();
+        }
+        catch (Exception e)
+        {
+            if (!listener.Closed) _onError(acceptId, "蓝牙认证通道接受失败：" + e.Message);
+        }
+    }
+
+    public void Write(int id, byte[] data)
+    {
+        RfcommConnection? connection;
+        lock (_gate) _connections.TryGetValue(id, out connection);
+        connection?.Write(data);
+    }
+
+    public void Close(int id)
+    {
+        ManagedListener? managed = null;
+        RawListener? raw = null;
+        RfcommConnection? connection = null;
+        lock (_gate)
+        {
+            _managed.Remove(id, out managed);
+            _raw.Remove(id, out raw);
+            _connections.Remove(id, out connection);
+        }
+        managed?.Close();
+        raw?.Close();
+        connection?.Close();
+    }
+
+    public void Dispose()
+    {
+        List<ManagedListener> managed;
+        List<RawListener> raw;
+        List<RfcommConnection> connections;
+        lock (_gate)
+        {
+            managed = _managed.Values.ToList();
+            raw = _raw.Values.ToList();
+            connections = _connections.Values.ToList();
+            _managed.Clear();
+            _raw.Clear();
+            _connections.Clear();
+        }
+        foreach (var listener in managed) listener.Close();
+        foreach (var listener in raw) listener.Close();
+        foreach (var connection in connections) connection.Close();
+    }
+
+    // ------------------------------------------------------------ helpers
+
+    private static string PeerAddress(BluetoothClient client)
+    {
+        try
+        {
+            if (client.Client.RemoteEndPoint is BluetoothEndPoint endpoint)
+                return FormatBluetooth(endpoint.Address.ToString());
+        }
+        catch
+        {
+        }
+        return "00:00:00:00:00:00";
+    }
+
+    public static string FormatBluetooth(string value)
+    {
+        var hex = new string(value.Where(c => Uri.IsHexDigit(c)).ToArray()).ToUpperInvariant();
+        if (hex.Length != 12) return value;
+        return string.Join(":", Enumerable.Range(0, 6).Select(i => hex.Substring(i * 2, 2)));
+    }
+
+    private static string FormatBluetooth(ulong value)
+    {
+        var hex = (value & 0xFFFFFFFFFFFFUL).ToString("X12");
+        return string.Join(":", Enumerable.Range(0, 6).Select(i => hex.Substring(i * 2, 2)));
+    }
+
+    // ------------------------------------------------------------ 监听/连接对象
+
+    private sealed class ManagedListener
+    {
+        public ManagedListener(BluetoothListener listener) => Listener = listener;
+        public BluetoothListener Listener { get; }
+        public Thread? Thread { get; set; }
+        public volatile bool Closed;
+
+        public void Close()
+        {
+            Closed = true;
+            try { Listener.Stop(); } catch { }
+        }
+    }
+
+    private interface IRfcommIo
+    {
+        int Read(byte[] buffer);
+        void Write(byte[] data);
+        void Close();
+    }
+
+    private sealed class StreamIo : IRfcommIo
+    {
+        private readonly NetworkStream _stream;
+        private readonly BluetoothClient _client;
+
+        public StreamIo(NetworkStream stream, BluetoothClient client)
+        {
+            _stream = stream;
+            _client = client;
+        }
+
+        public int Read(byte[] buffer)
+        {
+            try { return _stream.Read(buffer, 0, buffer.Length); }
+            catch (IOException) { return 0; }
+        }
+
+        public void Write(byte[] data) => _stream.Write(data, 0, data.Length);
+
+        public void Close()
+        {
+            try { _stream.Close(); } catch { }
+            try { _client.Close(); } catch { }
+        }
+    }
+
+    private sealed class RawIo : IRfcommIo
+    {
+        private IntPtr _socket;
+
+        public RawIo(IntPtr socket) => _socket = socket;
+
+        public int Read(byte[] buffer)
+        {
+            var handle = _socket;
+            if (handle == IntPtr.Zero) return 0;
+            var n = RawBluetooth.recv(handle, buffer, buffer.Length, 0);
+            return n < 0 ? 0 : n;
+        }
+
+        public void Write(byte[] data)
+        {
+            var handle = _socket;
+            if (handle == IntPtr.Zero) throw new IOException("连接已关闭");
+            var offset = 0;
+            while (offset < data.Length)
+            {
+                var chunk = new byte[data.Length - offset];
+                Buffer.BlockCopy(data, offset, chunk, 0, chunk.Length);
+                var n = RawBluetooth.send(handle, chunk, chunk.Length, 0);
+                if (n <= 0) throw new IOException("蓝牙发送失败");
+                offset += n;
+            }
+        }
+
+        public void Close()
+        {
+            var handle = Interlocked.Exchange(ref _socket, IntPtr.Zero);
+            if (handle != IntPtr.Zero) RawBluetooth.closesocket(handle);
+        }
+    }
+
+    private sealed class RfcommConnection
+    {
+        private readonly int _id;
+        private readonly IRfcommIo _io;
+        private readonly Action<int, byte[]> _onData;
+        private readonly Action<int> _onClosed;
+        private readonly Action<int, string> _onError;
+        private readonly BlockingCollection<byte[]> _queue = new(new ConcurrentQueue<byte[]>(), 256);
+        private volatile bool _closed;
+
+        public RfcommConnection(
+            int id,
+            IRfcommIo io,
+            Action<int, byte[]> onData,
+            Action<int> onClosed,
+            Action<int, string> onError)
+        {
+            _id = id;
+            _io = io;
+            _onData = onData;
+            _onClosed = onClosed;
+            _onError = onError;
+        }
+
+        public void Start()
+        {
+            new Thread(ReadLoop) { IsBackground = true, Name = "OpenHC-BtRead" }.Start();
+            new Thread(WriteLoop) { IsBackground = true, Name = "OpenHC-BtWrite" }.Start();
+        }
+
+        public void Write(byte[] data)
+        {
+            if (_closed) return;
+            try { _queue.TryAdd(data); } catch { }
+        }
+
+        public void Close()
+        {
+            if (_closed) return;
+            _closed = true;
+            try { _queue.CompleteAdding(); } catch { }
+            try { _io.Close(); } catch { }
+        }
+
+        private void ReadLoop()
+        {
+            var buffer = new byte[8192];
+            try
+            {
+                while (!_closed)
+                {
+                    var n = _io.Read(buffer);
+                    if (n <= 0) break;
+                    var copy = new byte[n];
+                    Buffer.BlockCopy(buffer, 0, copy, 0, n);
+                    _onData(_id, copy);
+                }
+                if (!_closed)
+                {
+                    _closed = true;
+                    _onClosed(_id);
+                }
+            }
+            catch (Exception e)
+            {
+                if (!_closed)
+                {
+                    _closed = true;
+                    _onError(_id, "蓝牙连接读失败：" + e.Message);
+                }
+            }
+            finally
+            {
+                try { _queue.CompleteAdding(); } catch { }
+                try { _io.Close(); } catch { }
+            }
+        }
+
+        private void WriteLoop()
+        {
+            try
+            {
+                foreach (var data in _queue.GetConsumingEnumerable())
+                {
+                    try
+                    {
+                        _io.Write(data);
+                    }
+                    catch (Exception e)
+                    {
+                        if (!_closed)
+                        {
+                            _closed = true;
+                            _onError(_id, "蓝牙连接写失败：" + e.Message);
+                        }
+                        try { _io.Close(); } catch { }
+                        return;
+                    }
+                }
+            }
+            catch
+            {
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ 原生 Winsock RFCOMM（认证子通道）
+
+    internal sealed class RawListener
+    {
+        private IntPtr _socket = new(-1);
+        public int Channel { get; private set; }
+        public Thread? Thread { get; set; }
+        public volatile bool Closed;
+
+        public RawListener(int minChannel, int maxChannel)
+        {
+            for (var channel = minChannel; channel <= maxChannel; channel++)
+            {
+                var socket = RawBluetooth.socket(RawBluetooth.AF_BTH, RawBluetooth.SOCK_STREAM, RawBluetooth.BTHPROTO_RFCOMM);
+                if (socket == new IntPtr(-1) || socket == IntPtr.Zero) continue;
+                var name = RawBluetooth.Address(0, Guid.Empty, (uint)channel);
+                if (RawBluetooth.bind(socket, name, name.Length) == 0 && RawBluetooth.listen(socket, 1) == 0)
+                {
+                    _socket = socket;
+                    Channel = channel;
+                    return;
+                }
+                RawBluetooth.closesocket(socket);
+            }
+            throw new IOException("没有空闲的 RFCOMM 通道（6～30）");
+        }
+
+        public IntPtr Accept()
+        {
+            while (!Closed)
+            {
+                var client = RawBluetooth.accept(_socket, IntPtr.Zero, IntPtr.Zero);
+                if (client != new IntPtr(-1) && client != IntPtr.Zero) return client;
+                if (Closed) break;
+                Thread.Sleep(50);
+            }
+            return IntPtr.Zero;
+        }
+
+        public static string PeerAddress(IntPtr client)
+        {
+            var name = new byte[30];
+            var length = 30;
+            if (RawBluetooth.getpeername(client, name, ref length) != 0) return "00:00:00:00:00:00";
+            var address = BinaryPrimitives.ReadUInt64LittleEndian(name.AsSpan(2, 8));
+            return FormatBluetooth(address);
+        }
+
+        public void Close()
+        {
+            Closed = true;
+            var socket = Interlocked.Exchange(ref _socket, new IntPtr(-1));
+            if (socket != new IntPtr(-1)) RawBluetooth.closesocket(socket);
+        }
+    }
+
+    internal static class RawBluetooth
+    {
+        public const int AF_BTH = 32;
+        public const int SOCK_STREAM = 1;
+        public const int BTHPROTO_RFCOMM = 3;
+
+        [DllImport("ws2_32.dll", SetLastError = true)]
+        public static extern int WSAStartup(ushort version, IntPtr data);
+        [DllImport("ws2_32.dll", SetLastError = true)]
+        public static extern IntPtr socket(int af, int type, int protocol);
+        [DllImport("ws2_32.dll", SetLastError = true)]
+        public static extern int bind(IntPtr socket, byte[] name, int namelen);
+        [DllImport("ws2_32.dll", SetLastError = true)]
+        public static extern int listen(IntPtr socket, int backlog);
+        [DllImport("ws2_32.dll", SetLastError = true)]
+        public static extern IntPtr accept(IntPtr socket, IntPtr addr, IntPtr addrlen);
+        [DllImport("ws2_32.dll", SetLastError = true)]
+        public static extern int getpeername(IntPtr socket, byte[] name, ref int namelen);
+        [DllImport("ws2_32.dll", SetLastError = true)]
+        public static extern int recv(IntPtr socket, byte[] buffer, int length, int flags);
+        [DllImport("ws2_32.dll", SetLastError = true)]
+        public static extern int send(IntPtr socket, byte[] buffer, int length, int flags);
+        [DllImport("ws2_32.dll", SetLastError = true)]
+        public static extern int closesocket(IntPtr socket);
+
+        static RawBluetooth()
+        {
+            var data = Marshal.AllocHGlobal(512);
+            try
+            {
+                WSAStartup(0x202, data);
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(data);
+            }
+        }
+
+        /// <summary>构造 packed（30 字节）的 SOCKADDR_BTH；Windows 蓝牙栈按这个布局解析。</summary>
+        public static byte[] Address(ulong btAddr, Guid serviceClassId, uint port)
+        {
+            var name = new byte[30];
+            BinaryPrimitives.WriteUInt16LittleEndian(name.AsSpan(0, 2), AF_BTH);
+            BinaryPrimitives.WriteUInt64LittleEndian(name.AsSpan(2, 8), btAddr);
+            serviceClassId.ToByteArray().CopyTo(name, 10);
+            BinaryPrimitives.WriteUInt32LittleEndian(name.AsSpan(26, 4), port);
+            return name;
+        }
+    }
+}

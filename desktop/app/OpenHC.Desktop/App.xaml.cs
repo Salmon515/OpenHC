@@ -44,11 +44,23 @@ public partial class App : Application
             var window = (MainWindow)_window;
             window.StartDemoForTest();
             if (int.TryParse(GetArg(commandLine, "--demo-seconds"), out var seconds) && seconds > 0)
-            {
-                _ = Task.Delay(TimeSpan.FromSeconds(seconds)).ContinueWith(_ =>
-                    window.DispatcherQueue.TryEnqueue(() => window.Close()));
-            }
+                ScheduleClose(window, seconds);
         }
+
+        // 开发/自测用：--wireless 直接开始无线配对（不弹防火墙 UAC），到点关窗。
+        if (commandLine.Contains("--wireless"))
+        {
+            var window = (MainWindow)_window;
+            window.StartWirelessForTest();
+            if (int.TryParse(GetArg(commandLine, "--demo-seconds"), out var seconds) && seconds > 0)
+                ScheduleClose(window, seconds);
+        }
+    }
+
+    private static void ScheduleClose(Window window, int seconds)
+    {
+        _ = Task.Delay(TimeSpan.FromSeconds(seconds)).ContinueWith(_ =>
+            window.DispatcherQueue.TryEnqueue(() => window.Close()));
     }
 
     private static string? GetArg(string[] args, string name)

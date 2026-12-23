@@ -6,8 +6,6 @@ import io.github.gcbond.openhc.core.session.ReceiverConfig
 import io.github.gcbond.openhc.core.session.ReceiverSession
 import io.github.gcbond.openhc.core.session.SessionEvent
 import io.github.gcbond.openhc.core.session.SocketRunner
-import io.github.gcbond.openhc.platform.media.TouchMapper
-import io.github.gcbond.openhc.platform.media.VideoViewport
 
 /**
  * 桌面版一次有线连接。C# 侧只做三件事：
@@ -66,12 +64,7 @@ class DesktopSession(
 
     // ---------------------------------------------------------------- 输入状态（只在 UI 线程）
 
-    private val touchMapper = TouchMapper()
-    private val activePointers = LinkedHashMap<Int, Pair<Float, Float>>()
-    private var viewWidth = 0
-    private var viewHeight = 0
-    private var videoWidth = 0
-    private var videoHeight = 0
+    private val touch = DesktopTouchState { input -> runner.submit { _ -> receiver.sendInput(input) } }
 
     /** 手机在 SETUP 里声明了收触摸。 */
     @Volatile
@@ -119,58 +112,17 @@ class DesktopSession(
      * C# 在视图尺寸变化、解码器报告实际尺寸时调用；画面是等比缩放居中，换算是纯逻辑。
      */
     fun setViewport(viewWidth: Int, viewHeight: Int, videoWidth: Int, videoHeight: Int) {
-        if (viewWidth <= 0 || viewHeight <= 0 || videoWidth <= 0 || videoHeight <= 0) return
-        if (viewWidth == this.viewWidth && viewHeight == this.viewHeight &&
-            videoWidth == this.videoWidth && videoHeight == this.videoHeight
-        ) {
-            return
-        }
-        this.viewWidth = viewWidth
-        this.viewHeight = viewHeight
-        this.videoWidth = videoWidth
-        this.videoHeight = videoHeight
-        submitTouches(touchMapper.setViewport(VideoViewport(viewWidth, viewHeight, videoWidth, videoHeight)))
+        touch.setViewport(viewWidth, viewHeight, videoWidth, videoHeight)
     }
 
-    fun pointerDown(pointerId: Int, x: Float, y: Float) {
-        if (!inputAllowed()) return
-        val action = if (activePointers.isEmpty()) TouchMapper.Action.DOWN else TouchMapper.Action.POINTER_DOWN
-        activePointers[pointerId] = x to y
-        submitTouches(
-            touchMapper.onEvent(
-                action, pointerId, 1,
-                intArrayOf(pointerId), floatArrayOf(x), floatArrayOf(y),
-            ),
-        )
-    }
+    fun pointerDown(pointerId: Int, x: Float, y: Float) = touch.down(pointerId, x, y)
 
     /** [ids]、[xs]、[ys] 是当前全部按着的指针（C# 每次移动都交完整快照）。 */
-    fun pointerMove(ids: IntArray, xs: FloatArray, ys: FloatArray) {
-        if (!inputAllowed()) return
-        if (ids.isEmpty()) return
-        for (i in ids.indices) {
-            if (activePointers.containsKey(ids[i])) activePointers[ids[i]] = xs[i] to ys[i]
-        }
-        submitTouches(touchMapper.onEvent(TouchMapper.Action.MOVE, -1, ids.size, ids, xs, ys))
-    }
+    fun pointerMove(ids: IntArray, xs: FloatArray, ys: FloatArray) = touch.move(ids, xs, ys)
 
-    fun pointerUp(pointerId: Int, x: Float, y: Float) {
-        if (!inputAllowed()) return
-        if (!activePointers.containsKey(pointerId)) return
-        val action = if (activePointers.size == 1) TouchMapper.Action.UP else TouchMapper.Action.POINTER_UP
-        submitTouches(
-            touchMapper.onEvent(
-                action, pointerId, 1,
-                intArrayOf(pointerId), floatArrayOf(x), floatArrayOf(y),
-            ),
-        )
-        activePointers.remove(pointerId)
-    }
+    fun pointerUp(pointerId: Int, x: Float, y: Float) = touch.up(pointerId, x, y)
 
-    fun pointerCancel() {
-        activePointers.clear()
-        if (inputAllowed()) submitTouches(touchMapper.cancel())
-    }
+    fun pointerCancel() = touch.cancel()
 
     fun keyDown(keyCode: Int, metaState: Long) {
         if (!keyNegotiated) return
@@ -180,13 +132,6 @@ class DesktopSession(
     fun keyUp(keyCode: Int, metaState: Long) {
         if (!keyNegotiated) return
         submitInput(HiSightInput.Key(HiSightInput.Key.Action.UP, keyCode, metaState))
-    }
-
-    private fun inputAllowed(): Boolean = started && touchNegotiated && touchReady
-
-    private fun submitTouches(touches: List<HiSightInput.Touch>) {
-        if (touches.isEmpty()) return
-        runner.submit { _ -> touches.flatMap { receiver.sendInput(it) } }
     }
 
     private fun submitInput(input: HiSightInput) {
@@ -216,12 +161,15 @@ class DesktopSession(
             is SessionEvent.VideoNegotiated -> {
                 val video = event.video
                 touchNegotiated = config.touchInput && video.touchInput
+                touchReady = touchReady && touchNegotiated
+                touch.enabled = touchNegotiated && touchReady
                 keyNegotiated = config.keyInput && video.keyInput
                 listener.onVideoNegotiated(video.width, video.height, video.fps, touchNegotiated, keyNegotiated)
             }
 
             SessionEvent.PlayAccepted -> {
                 touchReady = true
+                touch.enabled = touchNegotiated
                 listener.onPlayAccepted()
             }
 
@@ -233,6 +181,8 @@ class DesktopSession(
 
             is SessionEvent.Ended -> {
                 touchReady = false
+                touchNegotiated = false
+                touch.enabled = false
                 listener.onEnded(event.reason.toString())
             }
 

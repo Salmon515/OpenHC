@@ -12,6 +12,7 @@ using Microsoft.UI.Xaml.Media;
 using OpenHC.Core;
 using OpenHC.Desktop.Admin;
 using OpenHC.Desktop.Video;
+using OpenHC.Desktop.Wireless;
 
 namespace OpenHC.Desktop;
 
@@ -25,8 +26,10 @@ public sealed partial class MainWindow : Window
     private readonly Dictionary<uint, PointerState> _pointers = new();
     private readonly SemaphoreSlim _dialogGate = new(1, 1);
 
-    private SessionHost? _host;
+    private ISessionHost? _host;
     private H264Player? _player;
+    private WirelessPlatform? _wirelessPlatform;
+    private bool _skipFirewall;
     private CancellationTokenSource? _demoCts;
     private bool _demoRunning;
     private bool _fullScreen;
@@ -118,10 +121,22 @@ public sealed partial class MainWindow : Window
     {
         if (_host != null)
         {
+            if (_host is WirelessSessionHost) return;
             await DisconnectAsync("已断开");
             return;
         }
         await ConnectAsync();
+    }
+
+    private async void WirelessButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_host != null)
+        {
+            if (_host is not WirelessSessionHost) return;
+            await DisconnectAsync("已断开");
+            return;
+        }
+        await ConnectWirelessAsync();
     }
 
     private async Task ConnectAsync()
@@ -197,6 +212,7 @@ public sealed partial class MainWindow : Window
         _host = host;
         _carInfoSent = false;
         _pointers.Clear();
+        DisposeWirelessPlatform();
         Subscribe(host);
         ResetForConnect(port);
         try
@@ -212,7 +228,183 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private void Subscribe(SessionHost host)
+    private async Task ConnectWirelessAsync()
+    {
+        if (_demoRunning) StopDemo();
+
+        var identityPath = _settings.IdentityPath;
+        if (string.IsNullOrWhiteSpace(identityPath) || !File.Exists(identityPath))
+        {
+            SetStatus("还没有选择身份文件", "先选择 openhc-identity.json。", false);
+            await ShowMessageAsync("需要身份文件",
+                "和安卓版一样，OpenHC 需要你自己车机导出的 openhc-identity.json。\n\n" +
+                "点「设置」，在「身份文件」里选择它。仓库里的 identity.example.json 只是格式示例，不能连真机。");
+            await ShowSettingsAsync();
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(_settings.WirelessPassword))
+        {
+            await ShowMessageAsync("需要 WiFi 密码",
+                "无线连接要让手机加入电脑所在的 WiFi，需要 WiFi 密码。\n\n" +
+                "点「设置」，在「无线（同一 WiFi）」里填写 WiFi 密码；WiFi 名称留空会使用电脑当前连接的 WiFi。\n" +
+                "手机不需要关闭 USB 调试。");
+            await ShowSettingsAsync();
+            if (string.IsNullOrWhiteSpace(_settings.WirelessPassword)) return;
+        }
+
+        string json;
+        try
+        {
+            json = await File.ReadAllTextAsync(identityPath);
+        }
+        catch (Exception e)
+        {
+            AppLog.Error("读身份文件失败", e);
+            await ShowMessageAsync("读不了身份文件", e.Message);
+            return;
+        }
+
+        var bluetooth = WirelessPlatform.LocalBluetoothAddress();
+        if (string.IsNullOrWhiteSpace(bluetooth))
+        {
+            await ShowMessageAsync("没有可用的蓝牙",
+                "无线连接需要电脑的蓝牙和 WiFi：电脑没有蓝牙适配器，或蓝牙被关闭了。\n" +
+                "请在 Windows 设置里打开蓝牙后重试。");
+            return;
+        }
+
+        WirelessPlatform platform;
+        WirelessSessionHost host;
+        try
+        {
+            platform = new WirelessPlatform(new WirelessNetworkSettings
+            {
+                Ssid = _settings.WirelessSsid,
+                Password = _settings.WirelessPassword,
+                Band = _settings.WirelessBand,
+            });
+            host = new WirelessSessionHost(new WirelessOptions
+            {
+                IdentityJson = json,
+                BluetoothAddress = bluetooth,
+                Width = _settings.Width,
+                Height = _settings.Height,
+                Fps = _settings.Fps,
+                Dpi = _settings.Dpi,
+                Density = _settings.Density,
+                Gop = Math.Clamp(_settings.Fps * 2, 30, 600),
+                Bitrate = 0,
+                Touch = _settings.Touch,
+                KeyInput = true,
+                MediaKeyInput = false,
+                TrustFile = AppPaths.TrustFile,
+            }, platform);
+        }
+        catch (Exception e)
+        {
+            AppLog.Error("创建无线会话失败", e);
+            await ShowMessageAsync("创建无线会话失败", e.Message);
+            return;
+        }
+
+        _wirelessPlatform = platform;
+        _host = host;
+        _carInfoSent = false;
+        _pointers.Clear();
+        Subscribe(host);
+        SubscribeWireless(host);
+        ResetForConnect(0, wireless: true);
+        AppLog.Info($"无线连接：电脑蓝牙 {bluetooth}，WiFi={(string.IsNullOrWhiteSpace(_settings.WirelessSsid) ? "当前 WiFi" : _settings.WirelessSsid)}，频段 {_settings.WirelessBand} GHz");
+
+        try
+        {
+            host.Start();
+        }
+        catch (Exception e)
+        {
+            _host = null;
+            DisposeWirelessPlatform();
+            SetSessionButtons(false);
+            AppLog.Error("启动无线会话失败", e);
+            await ShowMessageAsync("启动无线会话失败", e.Message);
+            return;
+        }
+
+        if (!_skipFirewall)
+        {
+            var firewall = await AdminTasks.EnsureFirewallAsync(AppLog.Info);
+            if (!firewall.Ok) AppLog.Warn("防火墙：" + firewall.Message);
+        }
+    }
+
+    /// <summary>给命令行 --wireless 用：跳过 UAC/防火墙，直接起蓝牙配对。</summary>
+    internal void StartWirelessForTest()
+    {
+        _skipFirewall = true;
+        if (string.IsNullOrWhiteSpace(_settings.WirelessPassword)) _settings.WirelessPassword = "test-only";
+        _ = ConnectWirelessAsync();
+    }
+
+    private void SubscribeWireless(WirelessSessionHost host)
+    {
+        host.PairingReady += (qrCode, pinCode) => OnUi(() =>
+        {
+            if (!ReferenceEquals(_host, host)) return;
+            ShowPairing(host, qrCode, pinCode);
+        });
+        host.WirelessStatus += message => OnUi(() =>
+        {
+            if (!ReferenceEquals(_host, host)) return;
+            AppLog.Info(message);
+            SetStatus(message, null, true);
+        });
+    }
+
+    private void ShowPairing(WirelessSessionHost host, string qrCode, string pinCode)
+    {
+        if (!ReferenceEquals(_host, host)) return;
+        try
+        {
+            QrCodeImage.Draw(QrCanvas, qrCode);
+            QrPanel.Visibility = Visibility.Visible;
+        }
+        catch (Exception e)
+        {
+            AppLog.Error("生成二维码失败", e);
+        }
+        PinText.Text = string.Join(" ", pinCode.ToCharArray());
+        PinText.Visibility = Visibility.Visible;
+        EmptyState.Visibility = Visibility.Visible;
+        AppLog.Info("无线配对二维码已就绪（蓝牙控制监听已开好）");
+        SetStatus("用手机 HiCar 扫码连接",
+            "手机和电脑连同一个 WiFi；扫描二维码后按手机提示操作，USB 调试可以继续开着。", true);
+    }
+
+    private void SetSessionButtons(bool wireless)
+    {
+        var active = _host != null;
+        ConnectButton.Content = active && !wireless ? "断开" : "连接手机";
+        ConnectButton.IsEnabled = !active || !wireless;
+        WirelessButton.Content = active && wireless ? "断开" : "无线连接";
+        WirelessButton.IsEnabled = !active || wireless;
+    }
+
+    private void DisposeWirelessPlatform()
+    {
+        var platform = _wirelessPlatform;
+        _wirelessPlatform = null;
+        try
+        {
+            platform?.Dispose();
+        }
+        catch (Exception e)
+        {
+            AppLog.Warn("关闭无线平台时出错：" + e.Message);
+        }
+    }
+
+    private void Subscribe(ISessionHost host)
     {
         host.Log += message => AppLog.Info(message);
         host.ControlListening += port => OnUi(() => _ = HandleControlListeningAsync(host, port));
@@ -275,16 +467,18 @@ public sealed partial class MainWindow : Window
         host.VideoFrame += (data, pts, keyFrame) => Volatile.Read(ref _player)?.Enqueue(data, pts, keyFrame);
     }
 
-    private async Task HandleControlListeningAsync(SessionHost host, int port)
+    private async Task HandleControlListeningAsync(ISessionHost host, int port)
     {
         if (!ReferenceEquals(_host, host)) return;
+        var carInfo = host.CarInfo;
+        if (carInfo == null) return;
         AppLog.Info($"控制监听已就绪：0.0.0.0:{port}");
         SetStatus("正在唤醒手机…", "正在发送 carInfo 并配置 USB 网卡；会弹出管理员授权（UAC）。", true);
 
         AdminResult result;
         try
         {
-            result = await AdminTasks.PrepareConnectionAsync(host.CarInfo, _settings.LocalIp, AppLog.Info);
+            result = await AdminTasks.PrepareConnectionAsync(carInfo, _settings.LocalIp, AppLog.Info);
         }
         catch (Exception e)
         {
@@ -307,24 +501,27 @@ public sealed partial class MainWindow : Window
             "USB 网卡已就绪。首次连接手机上可能要先点「连接」，然后输入连接码。", true);
     }
 
-    private async Task HandleEndedAsync(SessionHost host, string reason)
+    private async Task HandleEndedAsync(ISessionHost host, string reason)
     {
         if (!ReferenceEquals(_host, host)) return;
         _host = null;
+        var platform = _wirelessPlatform;
+        _wirelessPlatform = null;
         var sent = _carInfoSent;
         _carInfoSent = false;
 
         DisposePlayer();
         _pointers.Clear();
         PinText.Visibility = Visibility.Collapsed;
+        QrPanel.Visibility = Visibility.Collapsed;
         Progress.IsActive = false;
-        ConnectButton.Content = "连接手机";
+        SetSessionButtons(false);
         EmptyState.Visibility = Visibility.Visible;
         Player.Visibility = Visibility.Visible;
 
         var hint = sent
             ? "如果还要连，请拔下手机，等 5 秒再插，然后重新点「连接手机」。"
-            : "点「连接手机」可以重试。";
+            : "点「连接手机」或「无线连接」可以重试。";
         SetStatus("连接结束：" + reason, hint, false);
         AppLog.Warn("会话结束：" + reason);
 
@@ -336,19 +533,31 @@ public sealed partial class MainWindow : Window
         {
             AppLog.Warn("关闭会话时出错：" + e.Message);
         }
+
+        try
+        {
+            platform?.Dispose();
+        }
+        catch (Exception e)
+        {
+            AppLog.Warn("关闭无线平台时出错：" + e.Message);
+        }
     }
 
     private async Task DisconnectAsync(string status)
     {
         var host = _host;
         _host = null;
+        var platform = _wirelessPlatform;
+        _wirelessPlatform = null;
         _carInfoSent = false;
         _pointers.Clear();
         DisposePlayer();
 
         PinText.Visibility = Visibility.Collapsed;
+        QrPanel.Visibility = Visibility.Collapsed;
         Progress.IsActive = false;
-        ConnectButton.Content = "连接手机";
+        SetSessionButtons(false);
         EmptyState.Visibility = Visibility.Visible;
         Player.Visibility = Visibility.Visible;
         SetStatus(status, DefaultHint, false);
@@ -365,16 +574,29 @@ public sealed partial class MainWindow : Window
                 AppLog.Warn("断开时出错：" + e.Message);
             }
         }
+
+        try
+        {
+            platform?.Dispose();
+        }
+        catch (Exception e)
+        {
+            AppLog.Warn("关闭无线平台时出错：" + e.Message);
+        }
     }
 
-    private void ResetForConnect(int port)
+    private void ResetForConnect(int port, bool wireless = false)
     {
         EmptyState.Visibility = Visibility.Visible;
         Player.Visibility = Visibility.Visible;
         PinText.Visibility = Visibility.Collapsed;
+        QrPanel.Visibility = Visibility.Collapsed;
         Progress.IsActive = true;
-        ConnectButton.Content = "断开";
-        SetStatus("正在启动会话…", $"正在打开控制监听（端口 {port}）…", true);
+        SetSessionButtons(wireless);
+        if (wireless)
+            SetStatus("正在打开蓝牙服务…", "手机和电脑连同一个 WiFi；USB 调试可以继续开着。", true);
+        else
+            SetStatus("正在启动会话…", $"正在打开控制监听（端口 {port}）…", true);
     }
 
     private void ShowPin(string pin)
@@ -420,6 +642,7 @@ public sealed partial class MainWindow : Window
         Player.Visibility = Visibility.Visible;
         Progress.IsActive = false;
         PinText.Visibility = Visibility.Collapsed;
+        QrPanel.Visibility = Visibility.Collapsed;
         SetStatus("投屏中", "", false);
         UpdateViewport();
         AppLog.Info("收到首帧，开始出画面");
@@ -763,16 +986,26 @@ public sealed partial class MainWindow : Window
         DisposePlayer();
         var host = _host;
         _host = null;
+        var platform = _wirelessPlatform;
+        _wirelessPlatform = null;
         if (host != null)
         {
             try
             {
                 host.Stop();
-                _ = Task.Run(host.Close);
+                _ = Task.Run(() =>
+                {
+                    try { host.Close(); } catch { }
+                    try { platform?.Dispose(); } catch { }
+                });
             }
             catch
             {
             }
+        }
+        else
+        {
+            try { platform?.Dispose(); } catch { }
         }
         AppLog.Info("窗口已关闭");
     }

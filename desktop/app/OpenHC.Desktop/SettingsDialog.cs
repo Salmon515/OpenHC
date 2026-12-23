@@ -30,6 +30,9 @@ internal static class SettingsDialog
             Dpi = current.Dpi,
             Density = current.Density,
             Touch = current.Touch,
+            WirelessSsid = current.WirelessSsid,
+            WirelessBand = current.WirelessBand,
+            WirelessPassword = current.WirelessPassword,
         };
 
         var panel = new StackPanel { Spacing = 14, MinWidth = 520 };
@@ -131,6 +134,38 @@ internal static class SettingsDialog
         };
         panel.Children.Add(touchSwitch);
 
+        // 无线（同一 WiFi）
+        panel.Children.Add(new TextBlock
+        {
+            Text = "无线（同一 WiFi）",
+            Style = Application.Current.Resources["SubtitleTextBlockStyle"] as Style,
+            Margin = new Thickness(0, 6, 0, 0),
+        });
+        var ssidBox = new TextBox
+        {
+            Text = draft.WirelessSsid,
+            PlaceholderText = "留空则使用电脑当前连接的 WiFi",
+        };
+        AddField(panel, "WiFi 名称", ssidBox);
+        var wifiPasswordBox = new PasswordBox
+        {
+            Password = draft.WirelessPassword,
+            PlaceholderText = "WiFi 密码（手机要加入这个网络）",
+        };
+        AddField(panel, "WiFi 密码", wifiPasswordBox);
+        var bandBox = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch };
+        bandBox.Items.Add(new ComboBoxItem { Content = "5 GHz（推荐）", Tag = "5" });
+        bandBox.Items.Add(new ComboBoxItem { Content = "2.4 GHz", Tag = "2.4" });
+        bandBox.SelectedIndex = draft.WirelessBand == "2.4" ? 1 : 0;
+        AddField(panel, "WiFi 频段", bandBox);
+        panel.Children.Add(new TextBlock
+        {
+            Text = "电脑和手机连同一个 WiFi 即可；手机 USB 调试可以继续开着。电脑用网线也可以，只要手机能访问电脑的 IP。",
+            Opacity = 0.65,
+            TextWrapping = TextWrapping.Wrap,
+            FontSize = 12,
+        });
+
         // 信任库
         panel.Children.Add(new TextBlock
         {
@@ -197,6 +232,9 @@ internal static class SettingsDialog
         draft.Height = height;
         draft.Fps = double.IsNaN(fpsBox.Value) ? 60 : (int)Math.Round(fpsBox.Value);
         draft.Touch = touchSwitch.IsOn;
+        draft.WirelessSsid = ssidBox.Text.Trim();
+        draft.WirelessPassword = wifiPasswordBox.Password;
+        draft.WirelessBand = (bandBox.SelectedItem as ComboBoxItem)?.Tag as string == "2.4" ? "2.4" : "5";
 
         return new SettingsResult { Settings = draft, ClearTrust = clearTrust.IsChecked == true };
     }

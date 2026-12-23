@@ -2,6 +2,7 @@ using System.Management;
 using System.Security.Principal;
 using System.Text;
 using OpenHC.Desktop.Usb;
+using OpenHC.Desktop.Wireless;
 
 namespace OpenHC.Desktop;
 
@@ -46,11 +47,23 @@ internal static class UsbDiagnostics
         }
 
         text.AppendLine();
+        text.AppendLine("== 当前 WiFi（无线连接用） ==");
+        try
+        {
+            text.AppendLine(WifiNetworkManager.DescribeCurrent());
+        }
+        catch (Exception e)
+        {
+            text.AppendLine($"查询失败：{e.GetType().Name}: {e.Message}");
+        }
+
+        text.AppendLine();
         text.AppendLine("排查提示：");
         text.AppendLine("1. 手机要用数据线连接，选择「传输文件」，关闭 USB 调试。");
         text.AppendLine("2. 第一次使用前用 Zadig 给手机的 USB 接口装 WinUSB（只选接口，不选整个复合设备）。");
         text.AppendLine("3. 装完 WinUSB 后拔插手机；发 carInfo 后 Windows 应出现一块 UsbNcm 网卡。");
         text.AppendLine("4. 如果这里看不到手机，但设备管理器里有，说明 WinUSB 还没装对。");
+        text.AppendLine("5. 无线连接：电脑和手机连同一个 WiFi（或同一局域网），在设置里填 WiFi 密码，点「无线连接」后扫码；USB 调试可以继续开着。");
         return text.ToString();
     }
 

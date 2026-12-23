@@ -20,12 +20,25 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.8.260921001" />
     <PackageReference Include="System.Management" Version="8.0.0" />
+    <PackageReference Include="InTheHand.Net.Bluetooth" Version="4.2.2" />
+    <PackageReference Include="ZXing.Net" Version="0.16.11" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
+    <PackageReference Include="System.Text.Encoding.CodePages" Version="8.0.0" />
     <!-- IKVM 的运行时包会经 ProjectReference 传进来；带 RID 的项目还需要 MSBuild 任务。 -->
     <PackageReference Include="IKVM.MSBuild" Version="8.16.3" PrivateAssets="all" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\OpenHC.Core\OpenHC.Core.csproj" />
+  </ItemGroup>
+
+  <!-- 应用直接用到桥接接口（WirelessSessionHost 的公共基接口），需要直接引用 IKVM 转译出来的程序集。 -->
+  <ItemGroup>
+    <IkvmReference Include="..\..\jvm\build\libs\openhc-desktop-core.jar">
+      <AssemblyVersion>0.1.0.0</AssemblyVersion>
+      <AssemblyFileVersion>0.1.0.0</AssemblyFileVersion>
+      <Private>true</Private>
+    </IkvmReference>
   </ItemGroup>
 
   <ItemGroup>

@@ -41,6 +41,8 @@
                 <Button x:Name="DemoButton" Content="演示" Click="DemoButton_Click"
                         ToolTipService.ToolTip="不连手机，循环播放一段测试视频，检查解码和显示" />
                 <Button x:Name="SettingsButton" Content="设置" Click="SettingsButton_Click" />
+                <Button x:Name="WirelessButton" Content="无线连接" Click="WirelessButton_Click"
+                        ToolTipService.ToolTip="手机蓝牙 + 同一 WiFi；不需要关闭 USB 调试" />
                 <Button x:Name="ConnectButton" Content="连接手机" Style="{StaticResource AccentButtonStyle}"
                         Click="ConnectButton_Click" />
             </StackPanel>
@@ -68,6 +70,12 @@
                                Text="用数据线连接华为/荣耀手机，手机选「传输文件」，关闭 USB 调试，然后点右上角「连接手机」。"
                                TextWrapping="Wrap" HorizontalAlignment="Center" TextAlignment="Center"
                                Opacity="0.75" />
+                    <StackPanel x:Name="QrPanel" Spacing="8" Visibility="Collapsed" HorizontalAlignment="Center">
+                        <TextBlock Text="用手机 HiCar 扫描二维码" FontSize="16" HorizontalAlignment="Center" />
+                        <Border Background="White" CornerRadius="8" Padding="8" HorizontalAlignment="Center">
+                            <Canvas x:Name="QrCanvas" Width="280" Height="280" />
+                        </Border>
+                    </StackPanel>
                     <TextBlock x:Name="PinText" FontSize="40" FontWeight="Bold" FontFamily="Consolas"
                                HorizontalAlignment="Center" Visibility="Collapsed" />
                     <ProgressRing x:Name="Progress" IsActive="False" Width="34" Height="34" />

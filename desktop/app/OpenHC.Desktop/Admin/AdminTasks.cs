@@ -34,15 +34,28 @@ internal static class AdminTasks
         AdminResult result;
         try
         {
-            var carInfoPath = GetArg(commandLine, "--carinfo");
-            var ip = GetArg(commandLine, "--ip") ?? "192.168.66.150";
-            if (carInfoPath == null || !File.Exists(carInfoPath))
+            var task = GetArg(commandLine, "--admin-task");
+            if (string.Equals(task, "firewall", StringComparison.OrdinalIgnoreCase))
             {
-                result = new AdminResult(false, "缺少 carInfo 文件，无法发送。");
+                var exe = Environment.ProcessPath;
+                result = exe == null
+                    ? new AdminResult(false, "取不到程序路径，无法添加防火墙规则。")
+                    : FirewallManager.EnsureProgramRule(exe, Log)
+                        ? new AdminResult(true, "防火墙规则已添加。")
+                        : new AdminResult(false, "添加防火墙规则失败（详见管理员日志）。");
             }
             else
             {
-                result = Prepare(File.ReadAllBytes(carInfoPath), ip, Log);
+                var carInfoPath = GetArg(commandLine, "--carinfo");
+                var ip = GetArg(commandLine, "--ip") ?? "192.168.66.150";
+                if (carInfoPath == null || !File.Exists(carInfoPath))
+                {
+                    result = new AdminResult(false, "缺少 carInfo 文件，无法发送。");
+                }
+                else
+                {
+                    result = Prepare(File.ReadAllBytes(carInfoPath), ip, Log);
+                }
             }
         }
         catch (Exception e)
@@ -99,6 +112,82 @@ internal static class AdminTasks
                 CarInfoSent: true);
 
         return new AdminResult(true, $"USB 网卡已就绪：{adapter.Name} → {localIp}/24", CarInfoSent: true);
+    }
+
+    /// <summary>
+    /// 主程序调用：只加防火墙规则（无线连接用）。runas 启动自身的管理员实例，等它完成并读结果。
+    /// </summary>
+    public static async Task<AdminResult> EnsureFirewallAsync(
+        Action<string> log,
+        CancellationToken cancellationToken = default)
+    {
+        var exe = Environment.ProcessPath;
+        if (string.IsNullOrEmpty(exe)) return new AdminResult(false, "取不到当前程序路径，无法启动管理员任务。");
+
+        var tempDir = Path.Combine(Path.GetTempPath(), "OpenHC");
+        Directory.CreateDirectory(tempDir);
+        var resultPath = Path.Combine(tempDir, $"admin-result-{Guid.NewGuid():N}.json");
+        try
+        {
+            var arguments = $"{TaskArgument} firewall --result {Quote(resultPath)}";
+            var startInfo = new ProcessStartInfo
+            {
+                FileName = exe,
+                Arguments = arguments,
+                UseShellExecute = true,
+                Verb = "runas",
+                WorkingDirectory = AppContext.BaseDirectory,
+            };
+
+            Process? process;
+            try
+            {
+                process = Process.Start(startInfo);
+            }
+            catch (Win32Exception e) when (e.NativeErrorCode == 1223)
+            {
+                return new AdminResult(false, "已取消管理员授权（UAC），手机可能连不上控制端口。");
+            }
+            catch (Exception e)
+            {
+                return new AdminResult(false, $"启动管理员任务失败：{e.GetType().Name}: {e.Message}");
+            }
+            if (process == null) return new AdminResult(false, "管理员任务没有启动。");
+
+            using (process)
+            {
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                timeout.CancelAfter(TimeSpan.FromSeconds(30));
+                try
+                {
+                    await process.WaitForExitAsync(timeout.Token);
+                }
+                catch (OperationCanceledException)
+                {
+                    return new AdminResult(false, "管理员任务 30 秒没有完成。");
+                }
+            }
+
+            if (!File.Exists(resultPath))
+                return new AdminResult(false, "管理员任务没有留下结果文件。");
+
+            var json = await File.ReadAllTextAsync(resultPath, cancellationToken);
+            using var document = JsonDocument.Parse(json);
+            var ok = document.RootElement.TryGetProperty("ok", out var okElement) && okElement.GetBoolean();
+            var message = document.RootElement.TryGetProperty("message", out var messageElement)
+                ? messageElement.GetString() ?? ""
+                : "";
+            log($"防火墙任务：{(ok ? "成功" : "失败")} {message}");
+            return new AdminResult(ok, message);
+        }
+        catch (Exception e)
+        {
+            return new AdminResult(false, $"防火墙任务出错：{e.GetType().Name}: {e.Message}");
+        }
+        finally
+        {
+            try { File.Delete(resultPath); } catch { }
+        }
     }
 
     /// <summary>

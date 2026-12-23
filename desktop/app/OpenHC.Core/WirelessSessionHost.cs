@@ -1,0 +1,198 @@
+using io.github.gcbond.openhc.desktop.bridge;
+
+namespace OpenHC.Core;
+
+/// <summary>
+/// 无线会话的 C# 门面：把 Kotlin 的 WirelessReceiverSession 接到平台层的蓝牙/WiFi 实现上。
+/// 公共事件与有线同名，界面可以共用；额外有 PairingReady（二维码+连接码）和 WirelessStatus。
+/// </summary>
+public sealed class WirelessSessionHost : ISessionHost, DesktopWirelessListener, TrustPersistence, DesktopWirelessPlatform
+{
+    private readonly DesktopWirelessConfig _config;
+    private readonly DesktopWirelessSession _session;
+    private readonly IWirelessPlatform _platform;
+    private readonly string _trustFile;
+
+    public event Action<string>? Log;
+    public event Action<int>? ControlListening;
+    public event Action<string>? PhoneConnected;
+    public event Action<bool>? HandshakeCompleted;
+    public event Action<string>? AuthStarted;
+    public event Action<string>? PinCode;
+    public event Action<string>? Authenticated;
+    public event Action<string>? DeviceSessionReady;
+    public event Action<int>? ProjectionRequested;
+    public event Action<int, int, int, bool, bool>? VideoNegotiated;
+    public event Action? PlayAccepted;
+    public event Action? VideoStarted;
+    public event Action? ProjectionPaused;
+    public event Action<string, string>? Diagnostic;
+    public event Action<string>? Ended;
+    public event Action<byte[], long, bool>? VideoFrame;
+
+    /// <summary>蓝牙控制监听已开好：显示二维码和连接码。</summary>
+    public event Action<string, string>? PairingReady;
+    public event Action<string>? WirelessStatus;
+
+    public WirelessSessionHost(WirelessOptions options, IWirelessPlatform platform)
+    {
+        _platform = platform;
+        _trustFile = options.TrustFile;
+        _config = new DesktopWirelessConfig(
+            options.IdentityJson,
+            options.BluetoothAddress,
+            options.Width,
+            options.Height,
+            options.Fps,
+            options.Dpi,
+            options.Density,
+            options.Gop,
+            options.Bitrate,
+            options.Touch,
+            options.KeyInput,
+            options.MediaKeyInput);
+        _session = new DesktopWirelessSession(_config, this, this, this);
+
+        platform.RfcommListening += (id, channel) => _session.onRfcommListening(id, channel);
+        platform.RfcommAccepted += (id, address) => _session.onRfcommAccepted(id, address);
+        platform.RfcommData += (id, data) => _session.onRfcommData(id, data);
+        platform.RfcommConnected += id => _session.onRfcommConnected(id);
+        platform.RfcommClosed += id => _session.onRfcommClosed(id);
+        platform.RfcommError += (id, message) => _session.onRfcommError(id, message);
+        platform.WifiReady += (id, ip, ssid, bssid, password, frequency) =>
+            _session.onWifiReady(id, ip, ssid, bssid, password, frequency);
+        platform.WifiError += (id, message) => _session.onWifiError(id, message);
+        platform.WifiClosed += id => _session.onWifiClosed(id);
+    }
+
+    public byte[]? CarInfo => null;
+
+    public void Start() => _session.start();
+    public void Stop() => _session.stop();
+    public void Close() => _session.close();
+    public int PeerCount => _session.peerCount();
+    public bool ClearTrust() => _session.clearTrust();
+
+    public void SetViewport(int viewWidth, int viewHeight, int videoWidth, int videoHeight) =>
+        _session.setViewport(viewWidth, viewHeight, videoWidth, videoHeight);
+
+    public void PointerDown(int pointerId, float x, float y) => _session.pointerDown(pointerId, x, y);
+
+    public void PointerMove(int[] ids, float[] xs, float[] ys) => _session.pointerMove(ids, xs, ys);
+
+    public void PointerUp(int pointerId, float x, float y) => _session.pointerUp(pointerId, x, y);
+
+    public void PointerCancel() => _session.pointerCancel();
+
+    public void KeyDown(int keyCode, long metaState) => _session.keyDown(keyCode, metaState);
+
+    public void KeyUp(int keyCode, long metaState) => _session.keyUp(keyCode, metaState);
+
+    // ------------------------------------------------------------ DesktopWirelessPlatform（协议线程）
+    // 只转发给应用层的实现；平台动作必须立刻返回。
+
+    public void listenRfcomm(int id, string uuid, int acceptId, bool needChannelNumber, string serviceName) =>
+        _platform.ListenRfcomm(id, uuid, acceptId, needChannelNumber, serviceName);
+
+    public void connectRfcomm(int id, string address, string uuid, int channel) =>
+        _platform.ConnectRfcomm(id, address, uuid, channel);
+
+    public void writeRfcomm(int id, byte[] data) => _platform.WriteRfcomm(id, data);
+
+    public void closeRfcomm(int id) => _platform.CloseRfcomm(id);
+
+    public void startWifi(int id) => _platform.StartWifi(id);
+
+    public void stopWifi(int id) => _platform.StopWifi(id);
+
+    // ------------------------------------------------------------ DesktopListener（公共事件）
+
+    public void onLog(string message) => Emit(Log, message);
+
+    public void onControlListening(int port) => Emit(ControlListening, port);
+
+    public void onPhoneConnected(string phoneIp) => Emit(PhoneConnected, phoneIp);
+
+    public void onHandshakeCompleted(bool encrypted) => Emit(HandshakeCompleted, encrypted);
+
+    public void onAuthStarted(string mode) => Emit(AuthStarted, mode);
+
+    public void onPinCode(string pinCode) => Emit(PinCode, pinCode);
+
+    public void onAuthenticated(string mode) => Emit(Authenticated, mode);
+
+    public void onDeviceSessionReady(string keepAlive) => Emit(DeviceSessionReady, keepAlive);
+
+    public void onProjectionRequested(int port) => Emit(ProjectionRequested, port);
+
+    public void onVideoNegotiated(int width, int height, int fps, bool touchInput, bool keyInput)
+    {
+        try { VideoNegotiated?.Invoke(width, height, fps, touchInput, keyInput); } catch { }
+    }
+
+    public void onPlayAccepted() => Emit(PlayAccepted);
+
+    public void onVideoStarted() => Emit(VideoStarted);
+
+    public void onProjectionPaused() => Emit(ProjectionPaused);
+
+    public void onDiagnostic(string layer, string message) => Emit2(Diagnostic, layer, message);
+
+    /// <summary>WiFi 阶段的有线会话结束；最终结束由 onWirelessEnded 给，不在这里触发 UI 收尾。</summary>
+    public void onEnded(string reason) => Emit(WirelessStatus, "WiFi 阶段结束：" + reason);
+
+    public void onVideoFrame(byte[] data, long ptsMicros, bool keyFrame)
+    {
+        try { VideoFrame?.Invoke(data, ptsMicros, keyFrame); } catch { }
+    }
+
+    // ------------------------------------------------------------ DesktopWirelessListener（无线事件）
+
+    public void onWirelessPairingReady(string qrCode, string pinCode)
+    {
+        Emit2(PairingReady, qrCode, pinCode);
+        Emit(PinCode, pinCode);
+    }
+
+    public void onWirelessPhoneBluetoothConnected(string address) => Emit(WirelessStatus, "手机蓝牙已连上");
+
+    public void onWirelessHandshakeCompleted(bool encrypted) => Emit(WirelessStatus, "蓝牙握手完成");
+
+    public void onWirelessDataChannelNegotiated(int frequencyMhz) =>
+        Emit(WirelessStatus, $"手机确认 WiFi 频率 {frequencyMhz} MHz");
+
+    public void onWirelessWifiNetworkReady(int frequencyMhz) =>
+        Emit(WirelessStatus, $"WiFi 网络已就绪（{frequencyMhz} MHz）");
+
+    public void onWirelessConnectionInfoSent(int port, string phoneMac, int channel) =>
+        Emit(WirelessStatus, $"已把 WiFi 信息发给手机，等待手机连入（端口 {port}）");
+
+    public void onWirelessAwaitingPhone(int status) => Emit(WirelessStatus, "等待手机上确认");
+
+    public void onWirelessEnded(string reason) => Emit(Ended, reason);
+
+    // ------------------------------------------------------------ TrustPersistence（DPAPI）
+
+    public byte[] load() => TrustFileStore.Read(_trustFile)!;
+
+    public bool save(byte[] data) => TrustFileStore.Write(_trustFile, data);
+
+    public bool clear() => TrustFileStore.Delete(_trustFile);
+
+    // ------------------------------------------------------------ helpers
+
+    private static void Emit<T>(Action<T>? handler, T value)
+    {
+        try { handler?.Invoke(value); } catch { }
+    }
+
+    private static void Emit(Action? handler)
+    {
+        try { handler?.Invoke(); } catch { }
+    }
+
+    private static void Emit2(Action<string, string>? handler, string a, string b)
+    {
+        try { handler?.Invoke(a, b); } catch { }
+    }
+}

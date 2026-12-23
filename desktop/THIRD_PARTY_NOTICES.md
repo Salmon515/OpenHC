@@ -10,8 +10,10 @@
 | Kotlin 标准库、kotlinx.serialization | 协议核心 | Apache-2.0，原文见 [../docs/licenses/Apache-2.0.txt](../docs/licenses/Apache-2.0.txt) |
 | Bouncy Castle（bcprov-jdk18on） | `core:auth` 的 X25519、Ed25519 | MIT 风格 Bouncy Castle 许可，原文见 [../docs/licenses/BouncyCastle.txt](../docs/licenses/BouncyCastle.txt) |
 | [libusb](https://libusb.info/) 1.0.27（x64 DLL） | 枚举手机、发送 carInfo 控制传输 | LGPL-2.1，原文见 [licenses/libusb-COPYING.txt](licenses/libusb-COPYING.txt)，随程序复制 `libusb-COPYING.txt` |
+| [32feet.NET / InTheHand.Net.Bluetooth](https://github.com/inthehand/32feet) 4.2.2 | 无线连接的蓝牙 RFCOMM 服务端与 SDP | MIT |
+| [ZXing.Net](https://github.com/micjahn/ZXing.Net) 0.16.11 | 无线配对二维码编码 | Apache-2.0，原文见 [../docs/licenses/Apache-2.0.txt](../docs/licenses/Apache-2.0.txt) |
 | [Windows App SDK](https://github.com/microsoft/WindowsAppSDK)（WinUI 3） | 桌面 UI、Media Foundation 播放 | MIT |
-| .NET 8 运行时、System.Management、System.Security.Cryptography.ProtectedData | 运行时与 WMI/DPAPI | MIT |
+| .NET 8 运行时、System.Management、System.Security.Cryptography.ProtectedData、System.Text.Encoding.CodePages | 运行时与 WMI/DPAPI/编码 | MIT |
 | Windows 自带 `UsbNcm.sys` | 手机切成 CDC-NCM 后的 USB 网卡驱动 | Windows 系统组件，未随本项目分发 |
 
 `IKVM.Java.dll` 按 GPL-2.0 + Classpath exception 使用和分发。Classpath exception 明确允许把它与

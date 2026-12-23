@@ -19,6 +19,7 @@
     <IkvmReference Include="..\..\jvm\build\libs\openhc-desktop-core.jar">
       <AssemblyVersion>0.1.0.0</AssemblyVersion>
       <AssemblyFileVersion>0.1.0.0</AssemblyFileVersion>
+      <Private>true</Private>
     </IkvmReference>
   </ItemGroup>
 
