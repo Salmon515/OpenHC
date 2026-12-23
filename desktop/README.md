@@ -83,7 +83,8 @@ powershell -ExecutionPolicy Bypass -File desktop\build.ps1
 ### 1. 准备身份文件
 
 和安卓版完全一样：需要一份 `openhc-identity.json`（车型编号、nearby 密钥材料、认证服务身份）。
-它不随源码发布。把文件放到 `OpenHC.Desktop.exe` 旁边，或在应用的「设置 → 身份文件」里选择它。
+它不随源码发布。把文件放到 `OpenHC.Desktop.exe` 旁边，或 `%LOCALAPPDATA%\OpenHC\openhc-identity.json`，
+也可以在应用的「设置 → 身份文件」里选择它。程序启动时会自动在这两个位置找。
 `docs/identity.example.json` 只是格式示例，**不能连真机**。
 
 ### 2. 给手机装一次 WinUSB 驱动

@@ -32,6 +32,11 @@ public sealed class AppSettings
             if (!File.Exists(path)) return CreateDefault();
             var settings = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(path)) ?? CreateDefault();
             settings.Normalize();
+            if (string.IsNullOrWhiteSpace(settings.IdentityPath) || !File.Exists(settings.IdentityPath))
+            {
+                var fallback = FindDefaultIdentity();
+                if (fallback != null) settings.IdentityPath = fallback;
+            }
             return settings;
         }
         catch
@@ -50,10 +55,21 @@ public sealed class AppSettings
 
     private static AppSettings CreateDefault()
     {
-        var settings = new AppSettings();
-        var beside = Path.Combine(AppContext.BaseDirectory, "openhc-identity.json");
-        if (File.Exists(beside)) settings.IdentityPath = beside;
-        return settings;
+        return new AppSettings { IdentityPath = FindDefaultIdentity() };
+    }
+
+    /// <summary>先找程序旁边，再找 %LOCALAPPDATA%\OpenHC；用户可以在设置里换成别的文件。</summary>
+    private static string? FindDefaultIdentity()
+    {
+        foreach (var candidate in new[]
+                 {
+                     Path.Combine(AppContext.BaseDirectory, "openhc-identity.json"),
+                     Path.Combine(AppPaths.DataDir, "openhc-identity.json"),
+                 })
+        {
+            if (File.Exists(candidate)) return candidate;
+        }
+        return null;
     }
 
     private void Normalize()
