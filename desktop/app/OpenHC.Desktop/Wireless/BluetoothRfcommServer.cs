@@ -130,6 +130,7 @@ internal sealed class BluetoothRfcommServer : IDisposable
         {
             var socket = listener.Accept();
             if (socket == IntPtr.Zero || listener.Closed) return;
+            RawBluetooth.AllowNullAuthentication(socket);
             var address = RawListener.PeerAddress(socket);
             _onAccepted(acceptId, address);
             var connection = new RfcommConnection(acceptId, new RawIo(socket), _onData, _onClosed, _onError);
@@ -421,6 +422,7 @@ internal sealed class BluetoothRfcommServer : IDisposable
                 var name = RawBluetooth.Address(0, Guid.Empty, (uint)channel);
                 if (RawBluetooth.bind(socket, name, name.Length) == 0 && RawBluetooth.listen(socket, 1) == 0)
                 {
+                    RawBluetooth.AllowNullAuthentication(socket);
                     _socket = socket;
                     Channel = channel;
                     return;
@@ -464,7 +466,11 @@ internal sealed class BluetoothRfcommServer : IDisposable
         public const int AF_BTH = 32;
         public const int SOCK_STREAM = 1;
         public const int BTHPROTO_RFCOMM = 3;
+        public const int SO_BTH_AUTHENTICATE = unchecked((int)0x80000001);
+        public const int SO_BTH_ENCRYPT = 0x00000002;
 
+        [DllImport("ws2_32.dll", SetLastError = true)]
+        public static extern int setsockopt(IntPtr socket, int level, int optname, ref int optval, int optlen);
         [DllImport("ws2_32.dll", SetLastError = true)]
         public static extern int WSAStartup(ushort version, IntPtr data);
         [DllImport("ws2_32.dll", SetLastError = true)]
@@ -495,6 +501,14 @@ internal sealed class BluetoothRfcommServer : IDisposable
             {
                 Marshal.FreeHGlobal(data);
             }
+        }
+
+        /// <summary>和上游车机服务一致：不要求蓝牙配对认证、不做蓝牙层加密；安全由应用层认证负责。</summary>
+        public static void AllowNullAuthentication(IntPtr socket)
+        {
+            var disabled = 0;
+            setsockopt(socket, BTHPROTO_RFCOMM, SO_BTH_AUTHENTICATE, ref disabled, sizeof(int));
+            setsockopt(socket, BTHPROTO_RFCOMM, SO_BTH_ENCRYPT, ref disabled, sizeof(int));
         }
 
         /// <summary>构造 packed（30 字节）的 SOCKADDR_BTH；Windows 蓝牙栈按这个布局解析。</summary>
