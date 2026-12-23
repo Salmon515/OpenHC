@@ -170,7 +170,8 @@ internal static class SettingsDialog
         panel.Children.Add(bluetoothSettings);
         panel.Children.Add(new TextBlock
         {
-            Text = "第一次无线连接前：先在 Windows 蓝牙里把手机和电脑配对（系统蓝牙配对，不是 OpenHC 的 6 位连接码）。" +
+            Text = "手机第一次连入时，如果还没和电脑做过系统蓝牙配对，电脑会自动发起配对，手机上点「配对」确认即可。" +
+                   "上方的按钮是手动配对入口（系统蓝牙配对，不是 OpenHC 的 6 位连接码）。" +
                    "手机 HiCar 检测到电脑未配对时，会在认证子通道之前断开。",
             Opacity = 0.65,
             TextWrapping = TextWrapping.Wrap,

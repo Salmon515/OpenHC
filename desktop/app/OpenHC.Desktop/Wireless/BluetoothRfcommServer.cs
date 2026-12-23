@@ -227,7 +227,12 @@ internal sealed class BluetoothRfcommServer : IDisposable
 
     // ------------------------------------------------------------ helpers
 
-    private static string PeerAddress(BluetoothClient client)
+    /// <summary>
+    /// 取对端蓝牙地址。32feet 的 Win32 实现能直接给 <c>Socket</c>；net8-windows 的实现内部是
+    /// WinRT <c>StreamSocket</c>，<c>Client</c> 会抛 PlatformNotSupportedException，所以反射进去读
+    /// <c>Information.RemoteAddress</c>。取不到就返回全 0，不影响连接。
+    /// </summary>
+    private string PeerAddress(BluetoothClient client)
     {
         try
         {
@@ -237,7 +242,42 @@ internal sealed class BluetoothRfcommServer : IDisposable
         catch
         {
         }
+
+        try
+        {
+            var remote = FindStreamSocket(client)?.Information.RemoteAddress;
+            foreach (var candidate in new[] { remote?.RawName, remote?.CanonicalName, remote?.DisplayName })
+            {
+                if (string.IsNullOrWhiteSpace(candidate)) continue;
+                var formatted = FormatBluetooth(candidate);
+                if (formatted != candidate) return formatted;
+            }
+        }
+        catch (Exception e)
+        {
+            _log("蓝牙：读取对端地址失败：" + e.Message);
+        }
+
+        _log("蓝牙：没能从连接里取到手机蓝牙地址");
         return "00:00:00:00:00:00";
+    }
+
+    /// <summary>32feet 的 Windows 客户端把 WinRT StreamSocket 藏在私有字段里，这里按类型找出来。</summary>
+    private static StreamSocket? FindStreamSocket(BluetoothClient client)
+    {
+        foreach (var field in typeof(BluetoothClient).GetFields(BindingFlags.NonPublic | BindingFlags.Instance))
+        {
+            object? inner;
+            try { inner = field.GetValue(client); } catch { continue; }
+            if (inner == null) continue;
+            foreach (var innerField in inner.GetType().GetFields(BindingFlags.NonPublic | BindingFlags.Instance))
+            {
+                object? value;
+                try { value = innerField.GetValue(inner); } catch { continue; }
+                if (value is StreamSocket socket) return socket;
+            }
+        }
+        return null;
     }
 
     public static string FormatBluetooth(string value)

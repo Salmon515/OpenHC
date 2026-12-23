@@ -29,6 +29,9 @@ public sealed partial class MainWindow : Window
     private ISessionHost? _host;
     private H264Player? _player;
     private WirelessPlatform? _wirelessPlatform;
+    private readonly HashSet<ulong> _pairAttempted = new();
+    private bool _autoPairTried;
+    private int _autoPairStarted;
     private bool _skipFirewall;
     private CancellationTokenSource? _demoCts;
     private bool _demoRunning;
@@ -309,6 +312,10 @@ public sealed partial class MainWindow : Window
         }
 
         _wirelessPlatform = platform;
+        _autoPairTried = false;
+        Interlocked.Exchange(ref _autoPairStarted, 0);
+        lock (_pairAttempted) _pairAttempted.Clear();
+        platform.RfcommAccepted += (id, address) => _ = EnsurePhonePairedAsync(platform, address);
         _host = host;
         _carInfoSent = false;
         _pointers.Clear();
@@ -378,7 +385,168 @@ public sealed partial class MainWindow : Window
         EmptyState.Visibility = Visibility.Visible;
         AppLog.Info("无线配对二维码已就绪（蓝牙控制监听已开好）");
         SetStatus("用手机 HiCar 扫码连接",
-            "手机和电脑连同一个 WiFi；扫描二维码后按手机提示操作，USB 调试可以继续开着。", true);
+            "手机和电脑连同一个 WiFi；第一次连入时如果手机弹出系统蓝牙配对，请点「配对」确认；USB 调试可以继续开着。", true);
+    }
+
+    /// <summary>
+    /// 手机通过蓝牙连进来后，如果系统里还没配对，就由电脑主动发起 SSP 配对；
+    /// 手机侧会弹系统配对确认。这和 OpenHC 自己的 6 位连接码是两回事。
+    /// </summary>
+    private async Task EnsurePhonePairedAsync(WirelessPlatform platform, string addressText)
+    {
+        try
+        {
+            var current = _wirelessPlatform;
+            if (current != null && !ReferenceEquals(current, platform)) return;
+
+            if (!BluetoothPairing.TryParseAddress(addressText, out var address) || address == 0)
+            {
+                AppLog.Warn("蓝牙：没拿到手机地址，跳过自动配对");
+                return;
+            }
+
+            lock (_pairAttempted)
+            {
+                if (!_pairAttempted.Add(address)) return;
+            }
+
+            AppLog.Info($"蓝牙：对端 {BluetoothPairing.FormatAddress(address)}，检查系统配对状态…");
+            try
+            {
+                if (await BluetoothPairing.IsPairedAsync(address))
+                {
+                    AppLog.Info("蓝牙：手机和电脑已经配对");
+                    return;
+                }
+            }
+            catch (Exception e)
+            {
+                AppLog.Warn("蓝牙：查询配对状态失败：" + e.Message);
+            }
+
+            // 一次无线会话只主动配对一次；认证子通道再连进来时别重复弹手机确认。
+            if (Interlocked.Exchange(ref _autoPairStarted, 1) == 1) return;
+            _autoPairTried = true;
+            AppLog.Info("蓝牙：手机未配对，电脑主动发起系统配对（手机会弹配对确认）");
+            EnqueueUi(() => SetStatus("正在配对蓝牙…",
+                "电脑正在发起系统蓝牙配对，请在手机上点「配对」确认；这不是 OpenHC 的 6 位连接码。", true));
+
+            var result = await BluetoothPairing.PairAsync(
+                address, "手机", ShowPairingPromptAsync, AppLog.Info, CancellationToken.None);
+
+            if (result.Success && result.AlreadyPaired)
+            {
+                AppLog.Info("蓝牙：" + result.Message);
+                return;
+            }
+
+            if (result.Success)
+            {
+                AppLog.Info("蓝牙：" + result.Message);
+                EnqueueUi(() => SetStatus("蓝牙配对成功",
+                    "请重新点「无线连接」，让手机再扫码一次；这次 HiCar 应该能通过设备绑定。", false));
+                await ShowMessageAsync("蓝牙配对成功",
+                    "电脑和手机已经完成系统蓝牙配对。\n\n" +
+                    "请在手机上重新打开 HiCar（或再点一次「无线连接」重新扫码）。");
+            }
+            else
+            {
+                AppLog.Warn("蓝牙：" + result.Message);
+                EnqueueUi(() => SetStatus("蓝牙配对失败",
+                    result.Message + "。也可以在「设置」里打开 Windows 蓝牙设置手动配对。", false));
+                await ShowMessageAsync("蓝牙配对失败",
+                    result.Message + "\n\n也可以在「设置 → 打开 Windows 蓝牙设置」里手动配对，然后重新扫码。");
+            }
+        }
+        catch (Exception e)
+        {
+            AppLog.Error("蓝牙：自动配对出错", e);
+        }
+    }
+
+    /// <summary>只负责把回调排到 UI 线程；不像 OnUi 那样依赖当前会话存在。</summary>
+    private void EnqueueUi(Action action)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            try
+            {
+                action();
+            }
+            catch (Exception e)
+            {
+                AppLog.Error("界面回调出错", e);
+            }
+        });
+    }
+
+    /// <summary>配对过程中需要用户在电脑上配合时弹的小窗（输入/显示/核对配对码）。</summary>
+    private async Task<BluetoothPairing.Answer> ShowPairingPromptAsync(
+        BluetoothPairing.Prompt prompt, CancellationToken cancellationToken)
+    {
+        var tcs = new TaskCompletionSource<BluetoothPairing.Answer>(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (!DispatcherQueue.TryEnqueue(async () =>
+            {
+                var acquired = false;
+                try
+                {
+                    await _dialogGate.WaitAsync(cancellationToken);
+                    acquired = true;
+
+                    var pinBox = prompt.Kind == BluetoothPairing.PromptKind.ProvidePin
+                        ? new TextBox { PlaceholderText = "手机上显示的配对码", MaxLength = 16 }
+                        : null;
+
+                    var dialog = new ContentDialog
+                    {
+                        Title = prompt.Kind switch
+                        {
+                            BluetoothPairing.PromptKind.ProvidePin => "输入蓝牙配对码",
+                            BluetoothPairing.PromptKind.DisplayPin => "在手机上输入配对码",
+                            _ => "核对蓝牙配对码",
+                        },
+                        Content = (object?)pinBox ?? new TextBlock
+                        {
+                            Text = prompt.Kind == BluetoothPairing.PromptKind.DisplayPin
+                                ? $"电脑显示的配对码：{prompt.Pin}\n\n请在手机上输入这个配对码，然后点「已完成」。"
+                                : $"手机显示的配对码：{prompt.Pin}\n\n和手机上的配对码一致吗？",
+                            TextWrapping = TextWrapping.Wrap,
+                            MaxWidth = 460,
+                        },
+                        PrimaryButtonText = prompt.Kind == BluetoothPairing.PromptKind.ProvidePin
+                            ? "配对"
+                            : prompt.Kind == BluetoothPairing.PromptKind.DisplayPin ? "已完成" : "一致",
+                        CloseButtonText = prompt.Kind == BluetoothPairing.PromptKind.ProvidePin ? "取消" : "不一致",
+                        DefaultButton = ContentDialogButton.Primary,
+                        XamlRoot = Root.XamlRoot,
+                    };
+
+                    var result = await dialog.ShowAsync();
+                    var accept = result == ContentDialogResult.Primary;
+                    tcs.TrySetResult(new BluetoothPairing.Answer(accept, accept ? pinBox?.Text.Trim() : null));
+                }
+                catch (Exception e)
+                {
+                    tcs.TrySetException(e);
+                }
+                finally
+                {
+                    if (acquired) _dialogGate.Release();
+                }
+            }))
+        {
+            tcs.TrySetResult(new BluetoothPairing.Answer(false, null));
+        }
+
+        using var registration = cancellationToken.Register(() => tcs.TrySetCanceled(cancellationToken));
+        try
+        {
+            return await tcs.Task;
+        }
+        catch (OperationCanceledException)
+        {
+            return new BluetoothPairing.Answer(false, null);
+        }
     }
 
     private void SetSessionButtons(bool wireless)
@@ -522,7 +690,9 @@ public sealed partial class MainWindow : Window
         var bluetoothFailure = reason.Contains("蓝牙控制通道失败", StringComparison.Ordinal) ||
                                reason.Contains("认证", StringComparison.Ordinal);
         var hint = bluetoothFailure
-            ? "手机侧把电脑当成未配对设备：先在 Windows「设置 → 蓝牙」里配对手机和电脑，再重新扫码。"
+            ? _autoPairTried
+                ? "电脑已经主动发起蓝牙配对：请在手机上确认配对，然后重新点「无线连接」扫码。"
+                : "如果手机提示未配对，电脑会在手机连入时自动发起配对；也可以在「设置」里打开 Windows 蓝牙设置手动配对。"
             : sent
                 ? "如果还要连，请拔下手机，等 5 秒再插，然后重新点「连接手机」。"
                 : "点「连接手机」或「无线连接」可以重试。";
@@ -547,7 +717,7 @@ public sealed partial class MainWindow : Window
             AppLog.Warn("关闭无线平台时出错：" + e.Message);
         }
 
-        if (bluetoothFailure) await ShowBluetoothPairingHelpAsync();
+        if (bluetoothFailure && !_autoPairTried) await ShowBluetoothPairingHelpAsync();
     }
 
     private async Task DisconnectAsync(string status)
@@ -1054,8 +1224,9 @@ public sealed partial class MainWindow : Window
                 {
                     Text = $"手机日志显示：电脑（{address}）在手机侧还是「未配对」，HiCar 的 AllConnect 绑定失败，" +
                            "所以它在认证子通道之前就断开了。\n\n" +
-                           "请先在 Windows「设置 → 蓝牙和其他设备 → 添加设备 → 蓝牙」里把手机和电脑配对" +
-                           "（手机蓝牙设置页打开，让电脑能搜到）。配对成功后再点「无线连接」扫码。\n\n" +
+                           "正常情况下，手机连入时电脑会自动发起系统蓝牙配对，手机弹窗点「配对」即可。" +
+                           "如果这次没来得及弹，也可以在这里打开 Windows 蓝牙设置手动配对" +
+                           "（手机蓝牙设置页打开，让电脑能搜到），然后重新点「无线连接」扫码。\n\n" +
                            "配对是系统蓝牙配对，不是 OpenHC 的 6 位连接码。",
                     TextWrapping = TextWrapping.Wrap,
                     MaxWidth = 620,
