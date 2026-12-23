@@ -519,9 +519,13 @@ public sealed partial class MainWindow : Window
         EmptyState.Visibility = Visibility.Visible;
         Player.Visibility = Visibility.Visible;
 
-        var hint = sent
-            ? "如果还要连，请拔下手机，等 5 秒再插，然后重新点「连接手机」。"
-            : "点「连接手机」或「无线连接」可以重试。";
+        var bluetoothFailure = reason.Contains("蓝牙控制通道失败", StringComparison.Ordinal) ||
+                               reason.Contains("认证", StringComparison.Ordinal);
+        var hint = bluetoothFailure
+            ? "手机侧把电脑当成未配对设备：先在 Windows「设置 → 蓝牙」里配对手机和电脑，再重新扫码。"
+            : sent
+                ? "如果还要连，请拔下手机，等 5 秒再插，然后重新点「连接手机」。"
+                : "点「连接手机」或「无线连接」可以重试。";
         SetStatus("连接结束：" + reason, hint, false);
         AppLog.Warn("会话结束：" + reason);
 
@@ -542,6 +546,8 @@ public sealed partial class MainWindow : Window
         {
             AppLog.Warn("关闭无线平台时出错：" + e.Message);
         }
+
+        if (bluetoothFailure) await ShowBluetoothPairingHelpAsync();
     }
 
     private async Task DisconnectAsync(string status)
@@ -1033,6 +1039,52 @@ public sealed partial class MainWindow : Window
         StatusText.Text = status;
         if (hint != null) HintText.Text = hint;
         if (progress.HasValue) Progress.IsActive = progress.Value;
+    }
+
+    private async Task ShowBluetoothPairingHelpAsync()
+    {
+        var address = WirelessPlatform.LocalBluetoothAddress() ?? "电脑蓝牙地址";
+        await _dialogGate.WaitAsync();
+        try
+        {
+            var dialog = new ContentDialog
+            {
+                Title = "需要先配对蓝牙",
+                Content = new TextBlock
+                {
+                    Text = $"手机日志显示：电脑（{address}）在手机侧还是「未配对」，HiCar 的 AllConnect 绑定失败，" +
+                           "所以它在认证子通道之前就断开了。\n\n" +
+                           "请先在 Windows「设置 → 蓝牙和其他设备 → 添加设备 → 蓝牙」里把手机和电脑配对" +
+                           "（手机蓝牙设置页打开，让电脑能搜到）。配对成功后再点「无线连接」扫码。\n\n" +
+                           "配对是系统蓝牙配对，不是 OpenHC 的 6 位连接码。",
+                    TextWrapping = TextWrapping.Wrap,
+                    MaxWidth = 620,
+                },
+                PrimaryButtonText = "打开蓝牙设置",
+                CloseButtonText = "知道了",
+                DefaultButton = ContentDialogButton.Primary,
+                XamlRoot = Root.XamlRoot,
+            };
+            if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+            {
+                try
+                {
+                    await Windows.System.Launcher.LaunchUriAsync(new Uri("ms-settings:bluetooth"));
+                }
+                catch (Exception e)
+                {
+                    AppLog.Warn("打开蓝牙设置失败：" + e.Message);
+                }
+            }
+        }
+        catch (Exception e)
+        {
+            AppLog.Warn("显示配对提示失败：" + e.Message);
+        }
+        finally
+        {
+            _dialogGate.Release();
+        }
     }
 
     private async Task ShowMessageAsync(string title, string message)

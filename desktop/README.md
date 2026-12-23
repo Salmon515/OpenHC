@@ -124,6 +124,8 @@ powershell -ExecutionPolicy Bypass -File desktop\build.ps1
 **要求**
 
 - 电脑有蓝牙和 WiFi（电脑用网线也行，只要手机能访问电脑的 IP）；手机是带 HiCar 的华为/荣耀手机，蓝牙和 WiFi 打开。
+- **第一次无线连接前，先在 Windows「设置 → 蓝牙和其他设备」里把手机和电脑配对**（系统蓝牙配对，不是 OpenHC 的 6 位连接码）。
+  手机 HiCar 如果检测到电脑未配对（`device is not online` / `onBindResult status 7`），会在认证子通道之前断开蓝牙控制通道。
 - 电脑和手机连同一个 WiFi；路由器不能开「客户端隔离」，手机和电脑要在同一网段。
 - 第一次用之前，在「设置 → 无线（同一 WiFi）」里填 WiFi 密码；WiFi 名称留空会使用电脑当前 WiFi；
   频段按实际选（默认 5 GHz，2.4 GHz 网络选 2.4）。

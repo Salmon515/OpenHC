@@ -158,6 +158,24 @@ internal static class SettingsDialog
         bandBox.Items.Add(new ComboBoxItem { Content = "2.4 GHz", Tag = "2.4" });
         bandBox.SelectedIndex = draft.WirelessBand == "2.4" ? 1 : 0;
         AddField(panel, "WiFi 频段", bandBox);
+        var bluetoothSettings = new Button
+        {
+            Content = "打开 Windows 蓝牙设置（配对手机）",
+            HorizontalAlignment = HorizontalAlignment.Left,
+        };
+        bluetoothSettings.Click += async (_, _) =>
+        {
+            try { await Windows.System.Launcher.LaunchUriAsync(new Uri("ms-settings:bluetooth")); } catch { }
+        };
+        panel.Children.Add(bluetoothSettings);
+        panel.Children.Add(new TextBlock
+        {
+            Text = "第一次无线连接前：先在 Windows 蓝牙里把手机和电脑配对（系统蓝牙配对，不是 OpenHC 的 6 位连接码）。" +
+                   "手机 HiCar 检测到电脑未配对时，会在认证子通道之前断开。",
+            Opacity = 0.65,
+            TextWrapping = TextWrapping.Wrap,
+            FontSize = 12,
+        });
         panel.Children.Add(new TextBlock
         {
             Text = "电脑和手机连同一个 WiFi 即可；手机 USB 调试可以继续开着。电脑用网线也可以，只要手机能访问电脑的 IP。",
