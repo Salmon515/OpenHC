@@ -2,10 +2,12 @@ using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.IO;
 using System.Net.Sockets;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using InTheHand.Net;
 using InTheHand.Net.Bluetooth;
 using InTheHand.Net.Sockets;
+using Windows.Networking.Sockets;
 
 namespace OpenHC.Desktop.Wireless;
 
@@ -22,6 +24,7 @@ internal sealed class BluetoothRfcommServer : IDisposable
     private readonly Action<int, byte[]> _onData;
     private readonly Action<int> _onClosed;
     private readonly Action<int, string> _onError;
+    private readonly Action<string> _log;
 
     private readonly object _gate = new();
     private readonly Dictionary<int, ManagedListener> _managed = new();
@@ -33,13 +36,15 @@ internal sealed class BluetoothRfcommServer : IDisposable
         Action<int, string> onAccepted,
         Action<int, byte[]> onData,
         Action<int> onClosed,
-        Action<int, string> onError)
+        Action<int, string> onError,
+        Action<string> log)
     {
         _onListening = onListening;
         _onAccepted = onAccepted;
         _onData = onData;
         _onClosed = onClosed;
         _onError = onError;
+        _log = log;
     }
 
     /// <summary>电脑蓝牙适配器的真实公共地址，`AA:BB:CC:DD:EE:FF`；没有蓝牙或蓝牙关闭时返回 null。</summary>
@@ -60,8 +65,7 @@ internal sealed class BluetoothRfcommServer : IDisposable
     {
         try
         {
-            if (needChannelNumber) StartRaw(id, acceptId);
-            else StartManaged(id, Guid.Parse(uuid), acceptId, serviceName);
+            StartManaged(id, Guid.Parse(uuid), acceptId, serviceName, needChannelNumber);
         }
         catch (Exception e)
         {
@@ -69,13 +73,22 @@ internal sealed class BluetoothRfcommServer : IDisposable
         }
     }
 
-    private void StartManaged(int id, Guid uuid, int acceptId, string serviceName)
+    private void StartManaged(int id, Guid uuid, int acceptId, string serviceName, bool needChannelNumber)
     {
         var listener = new BluetoothListener(uuid) { ServiceName = serviceName };
         listener.Start();
+        var channel = needChannelNumber ? ReadChannel(listener) : 0;
+        if (needChannelNumber && channel == 0)
+        {
+            try { listener.Stop(); } catch { }
+            _log("蓝牙：SDP 监听拿不到 RFCOMM 通道号，改用原生通道");
+            StartRaw(id, acceptId);
+            return;
+        }
+        _log($"蓝牙监听已开：uuid={uuid}，通道={(needChannelNumber ? channel.ToString() : "由手机按 SDP 查")}");
         var entry = new ManagedListener(listener);
         lock (_gate) _managed[id] = entry;
-        _onListening(id, 0);
+        _onListening(id, channel);
         var thread = new Thread(() => AcceptManaged(entry, acceptId))
         {
             IsBackground = true,
@@ -83,6 +96,30 @@ internal sealed class BluetoothRfcommServer : IDisposable
         };
         entry.Thread = thread;
         thread.Start();
+    }
+
+    /// <summary>
+    /// 32feet 的 Windows 实现内部用 WinRT `StreamSocketListener`；它绑定的 `LocalPort` 就是系统分配的
+    /// RFCOMM 通道号。版本锁定在 4.2.2，私有字段名变化时退回原生通道。
+    /// </summary>
+    private static int ReadChannel(BluetoothListener listener)
+    {
+        try
+        {
+            var inner = typeof(BluetoothListener)
+                .GetField("_bluetoothListener", BindingFlags.NonPublic | BindingFlags.Instance)
+                ?.GetValue(listener);
+            var socketListener = inner?.GetType()
+                .GetField("listener", BindingFlags.NonPublic | BindingFlags.Instance)
+                ?.GetValue(inner) as StreamSocketListener;
+            // WinRT 的 LocalPort 是字符串（服务名/端口），这里就是 RFCOMM 通道号。
+            var portText = socketListener?.Information.LocalPort;
+            return int.TryParse(portText, out var port) && port is >= 1 and <= 30 ? port : 0;
+        }
+        catch
+        {
+            return 0;
+        }
     }
 
     private void AcceptManaged(ManagedListener entry, int acceptId)
@@ -98,6 +135,7 @@ internal sealed class BluetoothRfcommServer : IDisposable
             // 只接受一条；SDP 记录可以撤掉了，手机已经在连接上了。
             try { entry.Listener.Stop(); } catch { }
             var address = PeerAddress(client);
+            _log($"蓝牙控制连接已接受：{address}");
             _onAccepted(acceptId, address);
             var stream = client.GetStream();
             var connection = new RfcommConnection(acceptId, new StreamIo(stream, client), _onData, _onClosed, _onError);
@@ -114,6 +152,7 @@ internal sealed class BluetoothRfcommServer : IDisposable
     {
         var listener = new RawListener(6, 30);
         lock (_gate) _raw[id] = listener;
+        _log($"蓝牙认证监听已开：通道 {listener.Channel}");
         _onListening(id, listener.Channel);
         var thread = new Thread(() => AcceptRaw(listener, acceptId))
         {
@@ -132,6 +171,7 @@ internal sealed class BluetoothRfcommServer : IDisposable
             if (socket == IntPtr.Zero || listener.Closed) return;
             RawBluetooth.AllowNullAuthentication(socket);
             var address = RawListener.PeerAddress(socket);
+            _log($"蓝牙认证连接已接受：{address}");
             _onAccepted(acceptId, address);
             var connection = new RfcommConnection(acceptId, new RawIo(socket), _onData, _onClosed, _onError);
             lock (_gate) _connections[acceptId] = connection;

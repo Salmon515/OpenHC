@@ -53,6 +53,7 @@ public sealed class WirelessSessionHost : ISessionHost, DesktopWirelessListener,
             options.MediaKeyInput);
         _session = new DesktopWirelessSession(_config, this, this, this);
 
+        platform.Log += message => Emit(Log, message);
         platform.RfcommListening += (id, channel) => _session.onRfcommListening(id, channel);
         platform.RfcommAccepted += (id, address) => _session.onRfcommAccepted(id, address);
         platform.RfcommData += (id, data) => _session.onRfcommData(id, data);
@@ -91,19 +92,41 @@ public sealed class WirelessSessionHost : ISessionHost, DesktopWirelessListener,
     // ------------------------------------------------------------ DesktopWirelessPlatform（协议线程）
     // 只转发给应用层的实现；平台动作必须立刻返回。
 
-    public void listenRfcomm(int id, string uuid, int acceptId, bool needChannelNumber, string serviceName) =>
+    public void listenRfcomm(int id, string uuid, int acceptId, bool needChannelNumber, string serviceName)
+    {
+        Emit(Log, $"平台：开 RFCOMM 监听 id={id}。needChannel={needChannelNumber}，uuid={uuid}");
         _platform.ListenRfcomm(id, uuid, acceptId, needChannelNumber, serviceName);
+    }
 
-    public void connectRfcomm(int id, string address, string uuid, int channel) =>
+    public void connectRfcomm(int id, string address, string uuid, int channel)
+    {
+        Emit(Log, $"平台：主动连 RFCOMM id={id}，通道={channel}");
         _platform.ConnectRfcomm(id, address, uuid, channel);
+    }
 
-    public void writeRfcomm(int id, byte[] data) => _platform.WriteRfcomm(id, data);
+    public void writeRfcomm(int id, byte[] data)
+    {
+        Emit(Log, $"平台：写 RFCOMM id={id}，{data.Length} 字节");
+        _platform.WriteRfcomm(id, data);
+    }
 
-    public void closeRfcomm(int id) => _platform.CloseRfcomm(id);
+    public void closeRfcomm(int id)
+    {
+        Emit(Log, $"平台：关 RFCOMM id={id}");
+        _platform.CloseRfcomm(id);
+    }
 
-    public void startWifi(int id) => _platform.StartWifi(id);
+    public void startWifi(int id)
+    {
+        Emit(Log, $"平台：准备 WiFi 网络 id={id}");
+        _platform.StartWifi(id);
+    }
 
-    public void stopWifi(int id) => _platform.StopWifi(id);
+    public void stopWifi(int id)
+    {
+        Emit(Log, $"平台：关 WiFi 网络 id={id}");
+        _platform.StopWifi(id);
+    }
 
     // ------------------------------------------------------------ DesktopListener（公共事件）
 
@@ -150,26 +173,45 @@ public sealed class WirelessSessionHost : ISessionHost, DesktopWirelessListener,
 
     public void onWirelessPairingReady(string qrCode, string pinCode)
     {
+        Emit(Log, "无线：蓝牙控制监听已开好，二维码/连接码已生成");
         Emit2(PairingReady, qrCode, pinCode);
         Emit(PinCode, pinCode);
     }
 
-    public void onWirelessPhoneBluetoothConnected(string address) => Emit(WirelessStatus, "手机蓝牙已连上");
+    public void onWirelessPhoneBluetoothConnected(string address) =>
+        Emit(WirelessStatus, "手机蓝牙已连上");
 
-    public void onWirelessHandshakeCompleted(bool encrypted) => Emit(WirelessStatus, "蓝牙握手完成");
+    public void onWirelessHandshakeCompleted(bool encrypted)
+    {
+        Emit(Log, $"无线：蓝牙握手完成（加密={encrypted}）");
+        Emit(WirelessStatus, "蓝牙握手完成");
+    }
 
-    public void onWirelessDataChannelNegotiated(int frequencyMhz) =>
+    public void onWirelessDataChannelNegotiated(int frequencyMhz)
+    {
+        Emit(Log, $"无线：手机确认 WiFi 频率 {frequencyMhz} MHz");
         Emit(WirelessStatus, $"手机确认 WiFi 频率 {frequencyMhz} MHz");
+    }
 
-    public void onWirelessWifiNetworkReady(int frequencyMhz) =>
+    public void onWirelessWifiNetworkReady(int frequencyMhz)
+    {
+        Emit(Log, $"无线：WiFi 网络已就绪（{frequencyMhz} MHz）");
         Emit(WirelessStatus, $"WiFi 网络已就绪（{frequencyMhz} MHz）");
+    }
 
-    public void onWirelessConnectionInfoSent(int port, string phoneMac, int channel) =>
+    public void onWirelessConnectionInfoSent(int port, string phoneMac, int channel)
+    {
+        Emit(Log, $"无线：已把 WiFi 信息发给手机（端口 {port}，信道 {channel}）");
         Emit(WirelessStatus, $"已把 WiFi 信息发给手机，等待手机连入（端口 {port}）");
+    }
 
     public void onWirelessAwaitingPhone(int status) => Emit(WirelessStatus, "等待手机上确认");
 
-    public void onWirelessEnded(string reason) => Emit(Ended, reason);
+    public void onWirelessEnded(string reason)
+    {
+        Emit(Log, "无线会话结束：" + reason);
+        Emit(Ended, reason);
+    }
 
     // ------------------------------------------------------------ TrustPersistence（DPAPI）
 

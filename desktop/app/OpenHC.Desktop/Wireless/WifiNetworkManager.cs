@@ -29,6 +29,7 @@ internal sealed class WifiNetworkManager
     private readonly WirelessNetworkSettings _settings;
     private readonly Action<int, string, string, string, string, int> _ready;
     private readonly Action<int, string> _error;
+    private readonly Action<string> _log;
 
     static WifiNetworkManager()
     {
@@ -38,11 +39,13 @@ internal sealed class WifiNetworkManager
     public WifiNetworkManager(
         WirelessNetworkSettings settings,
         Action<int, string, string, string, string, int> ready,
-        Action<int, string> error)
+        Action<int, string> error,
+        Action<string> log)
     {
         _settings = settings;
         _ready = ready;
         _error = error;
+        _log = log;
     }
 
     public void Start(int id)
@@ -51,6 +54,7 @@ internal sealed class WifiNetworkManager
         {
             try
             {
+                _log("WiFi：读取当前网络信息…");
                 var current = QueryCurrentWifi();
                 var ssid = string.IsNullOrWhiteSpace(_settings.Ssid) ? current.Ssid : _settings.Ssid.Trim();
                 if (string.IsNullOrWhiteSpace(ssid))
@@ -74,10 +78,12 @@ internal sealed class WifiNetworkManager
                     return;
                 }
 
+                _log($"WiFi：ip={localIp} ssid={ssid} bssid={bssid} 频率={frequency}MHz，密码不写日志");
                 _ready(id, localIp, ssid, bssid, _settings.Password ?? "", frequency);
             }
             catch (Exception e)
             {
+                _log("WiFi：准备失败：" + e.Message);
                 _error(id, "准备 WiFi 信息失败：" + e.Message);
             }
         });

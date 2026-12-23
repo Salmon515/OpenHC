@@ -43,7 +43,7 @@ desktop/jvm/build/
 desktop/app/**/bin/
 desktop/app/**/obj/
 desktop/app/.vs/
-desktop/dist/
+desktop/dist*/
 
 # 电脑版身份文件：只在本地保存，不提交
 desktop/**/openhc-identity.json

@@ -43,6 +43,7 @@ public interface ISessionHost
 /// </summary>
 public interface IWirelessPlatform
 {
+    event Action<string>? Log;
     event Action<int, int>? RfcommListening;              // id, 通道号
     event Action<int, string>? RfcommAccepted;            // acceptId, 手机蓝牙地址
     event Action<int, byte[]>? RfcommData;                // acceptId, 数据副本

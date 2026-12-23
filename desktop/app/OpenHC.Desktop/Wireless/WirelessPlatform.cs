@@ -8,6 +8,7 @@ namespace OpenHC.Desktop.Wireless;
 /// </summary>
 internal sealed class WirelessPlatform : IWirelessPlatform, IDisposable
 {
+    public event Action<string>? Log;
     public event Action<int, int>? RfcommListening;
     public event Action<int, string>? RfcommAccepted;
     public event Action<int, byte[]>? RfcommData;
@@ -28,12 +29,14 @@ internal sealed class WirelessPlatform : IWirelessPlatform, IDisposable
             (id, address) => RfcommAccepted?.Invoke(id, address),
             (id, data) => RfcommData?.Invoke(id, data),
             id => RfcommClosed?.Invoke(id),
-            (id, message) => RfcommError?.Invoke(id, message));
+            (id, message) => RfcommError?.Invoke(id, message),
+            message => Log?.Invoke(message));
         _wifi = new WifiNetworkManager(
             settings,
             (id, ip, ssid, bssid, password, frequency) =>
                 WifiReady?.Invoke(id, ip, ssid, bssid, password, frequency),
-            (id, message) => WifiError?.Invoke(id, message));
+            (id, message) => WifiError?.Invoke(id, message),
+            message => Log?.Invoke(message));
     }
 
     public static string? LocalBluetoothAddress() => BluetoothRfcommServer.LocalAddress();
