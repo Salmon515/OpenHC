@@ -37,3 +37,10 @@ captures/
 
 # 连接参数不进仓库：构建时从本机目录注入（见 app/build.gradle.kts）
 /app/src/main/assets/openhc-identity.json
+
+# 桌面版构建产物
+desktop/jvm/build/
+desktop/app/**/bin/
+desktop/app/**/obj/
+desktop/app/.vs/
+desktop/dist/

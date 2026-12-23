@@ -4,6 +4,10 @@
 
 **兼容华为 HiCar 的开源车机端。** 装在比亚迪车机上，华为手机用数据线或无线投屏到车机屏幕。
 
+> **电脑版（实验）**：本分支额外包含一个 **Windows 电脑版**（WinUI 3，有线 USB），
+> 把手机画面投到电脑上并用鼠标操作。见 [desktop/README.md](desktop/README.md)。
+> 它是分支新增的实验功能，还没有在真机上充分验证；下面的车机说明仍然针对安卓版。
+
 [下载安装包](https://github.com/GGBondLab/OpenHC/releases/latest) · [更新记录](CHANGELOG.md) · [常见问题](#常见问题) · [报告问题](https://github.com/GGBondLab/OpenHC/issues) · [从源码构建](#构建)
 
 **OpenHC 免费发布**，安装包只在本仓库的 [Releases](https://github.com/GGBondLab/OpenHC/releases) 提供。卖安装包、收费代装的，都和本项目无关。

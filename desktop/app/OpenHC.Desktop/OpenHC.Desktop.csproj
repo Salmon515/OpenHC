@@ -1,0 +1,52 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
+    <RootNamespace>OpenHC.Desktop</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Platforms>x64</Platforms>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <UseWinUI>true</UseWinUI>
+    <WindowsPackageType>None</WindowsPackageType>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>OpenHC.Desktop</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.8.260921001" />
+    <PackageReference Include="System.Management" Version="8.0.0" />
+    <!-- IKVM 的运行时包会经 ProjectReference 传进来；带 RID 的项目还需要 MSBuild 任务。 -->
+    <PackageReference Include="IKVM.MSBuild" Version="8.16.3" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\OpenHC.Core\OpenHC.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="..\native\x64\libusb-1.0.dll" Link="libusb-1.0.dll"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\native\libusb-COPYING.txt" Link="libusb-COPYING.txt"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="Assets\**" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!--
+    WinUI 3 的 XAML 编译产物（.xbf）和应用自己的资源索引（OpenHC.Desktop.pri）在 dotnet publish
+    时不会自动进发布目录；缺了它们应用会在启动时 0xC000027B 崩溃。这里统一补拷。
+  -->
+  <Target Name="CopyXamlAssetsToPublish" AfterTargets="Publish" Condition="'$(PublishDir)' != ''">
+    <ItemGroup>
+      <_XamlPublishAssets Include="$(OutDir)**\*.xbf" />
+      <_XamlPublishAssets Include="$(OutDir)**\*.pri" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_XamlPublishAssets)" DestinationFolder="$(PublishDir)"
+          SkipUnchangedFiles="true" Condition="'@(_XamlPublishAssets)' != ''" />
+  </Target>
+
+</Project>
