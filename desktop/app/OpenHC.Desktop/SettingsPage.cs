@@ -194,7 +194,7 @@ public sealed class SettingsPage : UserControl
         var audioSwitch = new ToggleSwitch
         {
             IsOn = draft.Audio,
-            Header = "无线连接时在电脑上播放手机声音（实验）",
+            Header = "无线连接时在电脑上播放手机声音",
             OnContent = "开",
             OffContent = "关",
         };
@@ -203,7 +203,7 @@ public sealed class SettingsPage : UserControl
         var micSwitch = new ToggleSwitch
         {
             IsOn = draft.Mic,
-            Header = "无线连接时使用电脑麦克风（实验）",
+            Header = "无线连接时使用电脑麦克风",
             OnContent = "开",
             OffContent = "关",
         };

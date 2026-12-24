@@ -35,6 +35,7 @@ public sealed partial class MainWindow : Window
     private PcmMicCapture? _micCapture;
     private TrayIcon? _tray;
     private bool _exitRequested;
+    private bool _hiddenToTray;
     private SettingsPage? _settingsPage;
     private WirelessPlatform? _wirelessPlatform;
     private readonly HashSet<ulong> _pairAttempted = new();
@@ -69,6 +70,9 @@ public sealed partial class MainWindow : Window
         catch
         {
         }
+
+        // 托盘图标常驻：不管设置的关闭行为是什么，都能从托盘恢复或退出。
+        EnsureTray();
 
         TouchLayer.SizeChanged += (_, _) => UpdateViewport();
         Player.SizeChanged += (_, _) => UpdateViewport();
@@ -1340,7 +1344,7 @@ public sealed partial class MainWindow : Window
 
     internal void ApplyStartupWindowOptions()
     {
-        if (_settings.AutoFullScreen && _tray == null && !_fullScreen) SetFullScreen(true);
+        if (_settings.AutoFullScreen && !_hiddenToTray && !_fullScreen) SetFullScreen(true);
     }
 
     internal void StartAutoConnect()
@@ -1377,19 +1381,35 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private void HideToTray()
+    private bool EnsureTray()
     {
-        if (_tray == null)
+        if (_tray != null) return true;
+        try
         {
             var icon = Path.Combine(AppContext.BaseDirectory, "Assets", "openhc.ico");
             _tray = new TrayIcon(icon, "OpenHC", RestoreFromTray, ExitFromTray, AppLog.Warn);
+            AppLog.Info("托盘图标已添加");
+            return true;
         }
+        catch (Exception e)
+        {
+            AppLog.Warn("添加托盘图标失败：" + e.Message);
+            return false;
+        }
+    }
+
+    private void HideToTray()
+    {
+        if (!EnsureTray())
+            throw new InvalidOperationException("托盘图标不可用，不能隐藏窗口");
+        _hiddenToTray = true;
         AppWindow.Hide();
     }
 
     private void RestoreFromTray() =>
         DispatcherQueue.TryEnqueue(() =>
         {
+            _hiddenToTray = false;
             try
             {
                 AppWindow.Show();
@@ -1399,7 +1419,6 @@ public sealed partial class MainWindow : Window
             {
                 AppLog.Warn("从托盘恢复窗口失败：" + e.Message);
             }
-            DisposeTray();
         });
 
     private void ExitFromTray() =>
