@@ -105,17 +105,6 @@ public sealed partial class MainWindow : Window
 
         try
         {
-            var inset = AppWindow.TitleBar.RightInset;
-            if (inset <= 0) inset = 138;
-            SettingsButton.Margin = new Thickness(0, 0, inset + 8, 0);
-        }
-        catch (Exception e)
-        {
-            AppLog.Warn("设置标题栏图标位置失败：" + e.Message);
-        }
-
-        try
-        {
             var iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "openhc.ico");
             if (File.Exists(iconPath)) AppWindow.SetIcon(iconPath);
 
@@ -136,6 +125,7 @@ public sealed partial class MainWindow : Window
             titleBar.ButtonInactiveBackgroundColor = Microsoft.UI.Colors.Transparent;
             titleBar.ButtonHoverBackgroundColor = Windows.UI.Color.FromArgb(0x24, 0xFF, 0xFF, 0xFF);
             titleBar.ButtonPressedBackgroundColor = Windows.UI.Color.FromArgb(0x34, 0xFF, 0xFF, 0xFF);
+            titleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
         }
         catch (Exception e)
         {
