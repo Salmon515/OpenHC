@@ -27,6 +27,7 @@ public sealed class H264Player : IDisposable
     private MediaPlayer? _player;
     private MediaStreamSource? _source;
     private DispatcherTimer? _sizeTimer;
+    private DispatcherTimer? _statsTimer;
     private bool _disposed;
     private int _fps = 30;
     private int _configuredWidth;
@@ -38,6 +39,13 @@ public sealed class H264Player : IDisposable
     private int _naturalWidth;
     private int _naturalHeight;
     private long _samplesDelivered;
+    private long _samplesEnqueued;
+    private long _lastStatsEnqueued;
+    private long _lastStatsDelivered;
+    private long _lastStatsTick;
+    private long _lastDeliveredTimestamp = -1;
+    private long _ptsBaseTimestamp;
+    private bool _resyncPts;
 
     public event Action<int, int>? VideoSizeChanged;
     public event Action<string>? Failed;
@@ -116,6 +124,10 @@ public sealed class H264Player : IDisposable
             _sizeTimer.Tick += (_, _) => PollNaturalSize();
             _sizeTimer.Start();
 
+            _statsTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+            _statsTimer.Tick += (_, _) => LogStats();
+            _statsTimer.Start();
+
             _log($"视频管线已配置：{width}x{height}@{_fps}");
         }
         catch (Exception e)
@@ -134,7 +146,9 @@ public sealed class H264Player : IDisposable
         {
             var timestamp = NextTimestamp(ptsMicros);
             _queue.Enqueue(new Frame(data, timestamp, _durationTicks, keyFrame));
-            if (_queue.Count > 150) DropBeforeNewestKeyFrame();
+            _samplesEnqueued++;
+            // 实时投屏最多留约 1 秒；再多就丢到最近关键帧，并把时间轴拉回“现在”。
+            if (_queue.Count > Math.Max(30, _fps)) DropBeforeNewestKeyFrame();
             PumpLocked();
         }
     }
@@ -144,15 +158,31 @@ public sealed class H264Player : IDisposable
         if (_lastTimestamp < 0)
         {
             _lastTimestamp = 0;
-            _lastPtsUs = ptsUs;
             _firstPtsUs = ptsUs;
+            _ptsBaseTimestamp = 0;
+            _lastPtsUs = ptsUs;
             return 0;
         }
-        if (_firstPtsUs < 0) _firstPtsUs = ptsUs;
+        if (_firstPtsUs < 0)
+        {
+            _firstPtsUs = ptsUs;
+            _ptsBaseTimestamp = 0;
+        }
+
+        // 刚丢过帧：从下一个到达的帧重新对齐 PTS，不然播放器还会按旧时间轴等好几秒。
+        if (_resyncPts)
+        {
+            _resyncPts = false;
+            _firstPtsUs = ptsUs;
+            _ptsBaseTimestamp = _lastTimestamp + _durationTicks;
+            _lastTimestamp = _ptsBaseTimestamp;
+            _lastPtsUs = ptsUs;
+            return _lastTimestamp;
+        }
 
         if (ptsUs > 0 && ptsUs >= _firstPtsUs)
         {
-            var candidate = (ptsUs - _firstPtsUs) * 10; // 1us = 10 * 100ns
+            var candidate = _ptsBaseTimestamp + (ptsUs - _firstPtsUs) * 10; // 1us = 10 * 100ns
             if (candidate > _lastTimestamp && candidate - _lastTimestamp < TimeSpan.TicksPerSecond * 5)
             {
                 _lastTimestamp = candidate;
@@ -171,10 +201,60 @@ public sealed class H264Player : IDisposable
     {
         var frames = _queue.ToArray();
         var lastKey = Array.FindLastIndex(frames, f => f.KeyFrame);
-        if (lastKey <= 0) return;
+        if (lastKey < 0)
+        {
+            _queue.Clear();
+            _resyncPts = true;
+            _log("视频积压，队列里没有关键帧，清空等待下一个关键帧");
+            return;
+        }
+
+        // 关键帧紧接“已经送出的最后一帧”重新排时间轴。继续用手机原始 PTS 的话，
+        // 播放器会把积压的时间当成未来时间，画面就会几秒才动一次。
+        var timestamp = Math.Max(0, _lastDeliveredTimestamp) + _durationTicks;
         _queue.Clear();
-        for (var i = lastKey; i < frames.Length; i++) _queue.Enqueue(frames[i]);
-        _log($"视频积压，丢弃到最近关键帧（保留 {_queue.Count} 帧）");
+        for (var i = lastKey; i < frames.Length; i++)
+        {
+            _queue.Enqueue(frames[i] with { Timestamp = timestamp });
+            timestamp += _durationTicks;
+        }
+        _lastTimestamp = timestamp - _durationTicks;
+        _resyncPts = true;
+        _log($"视频积压，丢到最近关键帧（保留 {_queue.Count} 帧，时间轴重置到 {TimeSpan.FromTicks(_lastTimestamp).TotalMilliseconds:F0} ms）");
+    }
+
+    private void LogStats()
+    {
+        if (_disposed) return;
+        long enqueued;
+        long delivered;
+        int queue;
+        int pending;
+        lock (_gate)
+        {
+            enqueued = _samplesEnqueued;
+            delivered = _samplesDelivered;
+            queue = _queue.Count;
+            pending = _pending.Count;
+        }
+
+        var now = Environment.TickCount64;
+        if (_lastStatsTick == 0)
+        {
+            _lastStatsTick = now;
+            _lastStatsEnqueued = enqueued;
+            _lastStatsDelivered = delivered;
+            return;
+        }
+
+        var seconds = (now - _lastStatsTick) / 1000.0;
+        if (seconds <= 0) return;
+        var inRate = (enqueued - _lastStatsEnqueued) / seconds;
+        var outRate = (delivered - _lastStatsDelivered) / seconds;
+        _lastStatsTick = now;
+        _lastStatsEnqueued = enqueued;
+        _lastStatsDelivered = delivered;
+        _log($"视频统计：到达 {inRate:F1}/s，解码 {outRate:F1}/s，队列 {queue}，等待请求 {pending}");
     }
 
     private void OnSampleRequested(MediaStreamSource sender, MediaStreamSourceSampleRequestedEventArgs args)
@@ -230,6 +310,7 @@ public sealed class H264Player : IDisposable
             sample.Duration = TimeSpan.FromTicks(frame.Duration);
             sample.KeyFrame = frame.KeyFrame;
             request.Sample = sample;
+            _lastDeliveredTimestamp = frame.Timestamp;
             _samplesDelivered++;
             if (_samplesDelivered == 1)
                 _log("已送出第一帧视频样本");
@@ -278,6 +359,8 @@ public sealed class H264Player : IDisposable
     {
         _sizeTimer?.Stop();
         _sizeTimer = null;
+        _statsTimer?.Stop();
+        _statsTimer = null;
 
         lock (_gate)
         {
@@ -295,9 +378,16 @@ public sealed class H264Player : IDisposable
             _firstPtsUs = -1;
             _lastPtsUs = -1;
             _lastTimestamp = -1;
+            _lastDeliveredTimestamp = -1;
+            _ptsBaseTimestamp = 0;
+            _resyncPts = false;
             _naturalWidth = 0;
             _naturalHeight = 0;
             _samplesDelivered = 0;
+            _samplesEnqueued = 0;
+            _lastStatsEnqueued = 0;
+            _lastStatsDelivered = 0;
+            _lastStatsTick = 0;
         }
 
         try { _element.SetMediaPlayer(null); } catch { }

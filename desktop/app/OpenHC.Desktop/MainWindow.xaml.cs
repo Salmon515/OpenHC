@@ -49,7 +49,7 @@ public sealed partial class MainWindow : Window
     {
         InitializeComponent();
         _settings = AppSettings.Load();
-        _pointerMoveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(8) };
+        _pointerMoveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
         _pointerMoveTimer.Tick += (_, _) => FlushPointerMove();
 
         AppLog.Init();
