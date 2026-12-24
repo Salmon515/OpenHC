@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using OpenHC.Desktop.Admin;
 using Windows.Storage.Pickers;
 
 namespace OpenHC.Desktop;
@@ -11,12 +12,15 @@ public sealed class SettingsResult
     public bool ClearTrust { get; init; }
 }
 
-/// <summary>设置对话框。用代码搭，避免再拆一个 XAML 文件。</summary>
-internal static class SettingsDialog
+/// <summary>设置二级页面。用代码搭，避免再拆一个 XAML 文件。</summary>
+public sealed class SettingsPage : UserControl
 {
     private static readonly Regex BluetoothPattern = new("^([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}$");
 
-    public static async Task<SettingsResult?> ShowAsync(Window window, AppSettings current, int peerCount)
+    public event Action<SettingsResult>? Saved;
+    public event Action? Cancelled;
+
+    public SettingsPage(Window window, AppSettings current, int peerCount)
     {
         var draft = new AppSettings
         {
@@ -31,6 +35,10 @@ internal static class SettingsDialog
             Density = current.Density,
             Touch = current.Touch,
             Audio = current.Audio,
+            AutoStart = current.AutoStart,
+            MinimizeToTray = current.MinimizeToTray,
+            AutoFullScreen = current.AutoFullScreen,
+            LastConnectionMode = current.LastConnectionMode,
             WirelessSsid = current.WirelessSsid,
             WirelessBand = current.WirelessBand,
             WirelessPassword = current.WirelessPassword,
@@ -101,7 +109,7 @@ internal static class SettingsDialog
         };
         AddField(panel, "控制端口", portBox);
 
-        // 画布分辨率
+        // 分辨率
         var resolutionBox = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch };
         var resolutions = new (string Label, int Width, int Height)[]
         {
@@ -112,9 +120,49 @@ internal static class SettingsDialog
         };
         foreach (var (label, itemWidth, itemHeight) in resolutions)
             resolutionBox.Items.Add(new ComboBoxItem { Content = label, Tag = (itemWidth, itemHeight) });
-        var selectedIndex = Math.Max(0, Array.FindIndex(resolutions, r => r.Width == draft.Width && r.Height == draft.Height));
-        resolutionBox.SelectedIndex = selectedIndex;
-        AddField(panel, "声明给手机的画布", resolutionBox);
+        var customItem = new ComboBoxItem { Content = "自定义…" };
+        resolutionBox.Items.Add(customItem);
+
+        var customWidthBox = new NumberBox
+        {
+            Header = "宽度",
+            Minimum = 320,
+            Maximum = 7680,
+            Value = draft.Width,
+            SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact,
+            SmallChange = 2,
+            Width = 160,
+        };
+        var customHeightBox = new NumberBox
+        {
+            Header = "高度",
+            Minimum = 240,
+            Maximum = 4320,
+            Value = draft.Height,
+            SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact,
+            SmallChange = 2,
+            Width = 160,
+        };
+        var customPanel = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 12,
+            Visibility = Visibility.Collapsed,
+        };
+        customPanel.Children.Add(customWidthBox);
+        customPanel.Children.Add(customHeightBox);
+
+        var presetIndex = Array.FindIndex(resolutions, r => r.Width == draft.Width && r.Height == draft.Height);
+        resolutionBox.SelectedIndex = presetIndex >= 0 ? presetIndex : resolutions.Length;
+        customPanel.Visibility = presetIndex >= 0 ? Visibility.Collapsed : Visibility.Visible;
+        resolutionBox.SelectionChanged += (_, _) =>
+        {
+            customPanel.Visibility = resolutionBox.SelectedIndex == resolutions.Length
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+        };
+        AddField(panel, "分辨率", resolutionBox);
+        panel.Children.Add(customPanel);
 
         var fpsBox = new NumberBox
         {
@@ -143,6 +191,37 @@ internal static class SettingsDialog
             OffContent = "关",
         };
         panel.Children.Add(audioSwitch);
+
+        panel.Children.Add(new TextBlock
+        {
+            Text = "启动与窗口",
+            Style = Application.Current.Resources["SubtitleTextBlockStyle"] as Style,
+            Margin = new Thickness(0, 6, 0, 0),
+        });
+        var autoStartSwitch = new ToggleSwitch
+        {
+            IsOn = draft.AutoStart,
+            Header = "开机自动启动",
+            OnContent = "开",
+            OffContent = "关",
+        };
+        var traySwitch = new ToggleSwitch
+        {
+            IsOn = draft.MinimizeToTray,
+            Header = "关闭窗口时最小化到托盘",
+            OnContent = "开",
+            OffContent = "关",
+        };
+        var fullScreenSwitch = new ToggleSwitch
+        {
+            IsOn = draft.AutoFullScreen,
+            Header = "启动时自动全屏",
+            OnContent = "开",
+            OffContent = "关",
+        };
+        panel.Children.Add(autoStartSwitch);
+        panel.Children.Add(traySwitch);
+        panel.Children.Add(fullScreenSwitch);
 
         // 无线（同一 WiFi）
         panel.Children.Add(new TextBlock
@@ -224,49 +303,179 @@ internal static class SettingsDialog
         };
         panel.Children.Add(errorText);
 
-        var dialog = new ContentDialog
+        var diagnoseButton = new Button { Content = "运行诊断…", HorizontalAlignment = HorizontalAlignment.Left };
+        var diagnoseOutput = new TextBox
         {
-            Title = "设置",
-            Content = new ScrollViewer { Content = panel, MaxHeight = 560, MinWidth = 540 },
-            PrimaryButtonText = "保存",
-            CloseButtonText = "取消",
-            DefaultButton = ContentDialogButton.Primary,
-            XamlRoot = window.Content.XamlRoot,
+            IsReadOnly = true,
+            AcceptsReturn = true,
+            TextWrapping = TextWrapping.Wrap,
+            MaxHeight = 180,
+            Visibility = Visibility.Collapsed,
+            FontFamily = new Microsoft.UI.Xaml.Media.FontFamily("Consolas"),
+            FontSize = 12,
         };
+        diagnoseButton.Click += async (_, _) =>
+        {
+            try
+            {
+                diagnoseOutput.Text = await Task.Run(UsbDiagnostics.Run);
+                diagnoseOutput.Visibility = Visibility.Visible;
+            }
+            catch (Exception e)
+            {
+                diagnoseOutput.Text = "诊断失败：" + e.Message;
+                diagnoseOutput.Visibility = Visibility.Visible;
+            }
+        };
+        panel.Children.Add(diagnoseButton);
+        panel.Children.Add(diagnoseOutput);
 
-        dialog.PrimaryButtonClick += (_, args) =>
+        panel.Children.Add(new TextBlock
+        {
+            Text = "关于",
+            Style = Application.Current.Resources["SubtitleTextBlockStyle"] as Style,
+            Margin = new Thickness(0, 10, 0, 0),
+        });
+        var appVersion = typeof(App).Assembly.GetName().Version;
+        var versionText = appVersion == null ? "0.1.0" : $"{appVersion.Major}.{appVersion.Minor}.{appVersion.Build}";
+        panel.Children.Add(new TextBlock { Text = "OpenHC", FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
+        panel.Children.Add(new TextBlock { Text = $"版本 {versionText}", Opacity = 0.75, FontSize = 12 });
+        panel.Children.Add(new HyperlinkButton
+        {
+            Content = "https://atomgit.com/lqsxy/OpenHC2Windows",
+            NavigateUri = new Uri("https://atomgit.com/lqsxy/OpenHC2Windows"),
+            Padding = new Thickness(0),
+            HorizontalAlignment = HorizontalAlignment.Left,
+        });
+        panel.Children.Add(new TextBlock
+        {
+            Text = "GPL-3.0-only · 第三方组件见 THIRD_PARTY_NOTICES.md",
+            Opacity = 0.55,
+            FontSize = 11,
+            TextWrapping = TextWrapping.Wrap,
+        });
+
+        var saveButton = new Button
+        {
+            Content = "保存",
+            Style = Application.Current.Resources["AccentButtonStyle"] as Style,
+        };
+        var cancelButton = new Button { Content = "取消" };
+
+        saveButton.Click += (_, _) =>
         {
             var error = Validate(identityBox.Text.Trim(), bluetoothBox.Text.Trim(), ipBox.Text.Trim(),
                 portBox.Value, fpsBox.Value, resolutionBox.SelectedItem as ComboBoxItem);
+            if (error == null && resolutionBox.SelectedIndex == resolutions.Length)
+            {
+                var widthValue = customWidthBox.Value;
+                var heightValue = customHeightBox.Value;
+                if (double.IsNaN(widthValue) || double.IsNaN(heightValue) ||
+                    widthValue < 320 || widthValue > 7680 || heightValue < 240 || heightValue > 4320 ||
+                    (int)Math.Round(widthValue) % 2 != 0 || (int)Math.Round(heightValue) % 2 != 0)
+                {
+                    error = "自定义分辨率必须是 320～7680 × 240～4320 的偶数。";
+                }
+            }
             if (error != null)
             {
                 errorText.Text = error;
                 errorText.Visibility = Visibility.Visible;
-                args.Cancel = true;
+                return;
             }
+
+            int width;
+            int height;
+            if (resolutionBox.SelectedIndex >= 0 && resolutionBox.SelectedIndex < resolutions.Length)
+            {
+                var preset = resolutions[resolutionBox.SelectedIndex];
+                width = preset.Width;
+                height = preset.Height;
+            }
+            else
+            {
+                width = (int)Math.Round(customWidthBox.Value);
+                height = (int)Math.Round(customHeightBox.Value);
+            }
+
+            draft.IdentityPath = string.IsNullOrWhiteSpace(identityBox.Text) ? null : identityBox.Text.Trim();
+            draft.BluetoothAddress = bluetoothBox.Text.Trim();
+            draft.LocalIp = ipBox.Text.Trim();
+            draft.ControlPort = double.IsNaN(portBox.Value) ? 32400 : (int)Math.Round(portBox.Value);
+            draft.Width = width;
+            draft.Height = height;
+            draft.Fps = double.IsNaN(fpsBox.Value) ? 60 : (int)Math.Round(fpsBox.Value);
+            draft.Touch = touchSwitch.IsOn;
+            draft.Audio = audioSwitch.IsOn;
+            draft.AutoStart = autoStartSwitch.IsOn;
+            draft.MinimizeToTray = traySwitch.IsOn;
+            draft.AutoFullScreen = fullScreenSwitch.IsOn;
+            draft.WirelessSsid = ssidBox.Text.Trim();
+            draft.WirelessPassword = wifiPasswordBox.Password;
+            draft.WirelessBand = (bandBox.SelectedItem as ComboBoxItem)?.Tag as string == "2.4" ? "2.4" : "5";
+            Saved?.Invoke(new SettingsResult { Settings = draft, ClearTrust = clearTrust.IsChecked == true });
+        };
+        cancelButton.Click += (_, _) => Cancelled?.Invoke();
+
+        var backButton = new Button { Content = "← 返回", VerticalAlignment = VerticalAlignment.Center };
+        backButton.Click += (_, _) => Cancelled?.Invoke();
+        var title = new TextBlock
+        {
+            Text = "设置",
+            FontSize = 24,
+            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        var header = new Grid
+        {
+            Padding = new Thickness(24, 12, 24, 8),
+            ColumnSpacing = 12,
+        };
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        Grid.SetColumn(backButton, 0);
+        Grid.SetColumn(title, 1);
+        header.Children.Add(backButton);
+        header.Children.Add(title);
+
+        panel.MaxWidth = 760;
+        panel.HorizontalAlignment = HorizontalAlignment.Left;
+        var body = new Grid
+        {
+            Padding = new Thickness(24, 4, 24, 16),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+        };
+        body.Children.Add(panel);
+        var scroll = new ScrollViewer
+        {
+            Content = body,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
         };
 
-        var result = await dialog.ShowAsync();
-        if (result != ContentDialogResult.Primary) return null;
+        var footer = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Padding = new Thickness(24, 8, 24, 16),
+        };
+        footer.Children.Add(cancelButton);
+        footer.Children.Add(saveButton);
 
-        var (width, height) = (resolutionBox.SelectedItem as ComboBoxItem)?.Tag is ValueTuple<int, int> size
-            ? size
-            : (1920, 1080);
-
-        draft.IdentityPath = string.IsNullOrWhiteSpace(identityBox.Text) ? null : identityBox.Text.Trim();
-        draft.BluetoothAddress = bluetoothBox.Text.Trim();
-        draft.LocalIp = ipBox.Text.Trim();
-        draft.ControlPort = double.IsNaN(portBox.Value) ? 32400 : (int)Math.Round(portBox.Value);
-        draft.Width = width;
-        draft.Height = height;
-        draft.Fps = double.IsNaN(fpsBox.Value) ? 60 : (int)Math.Round(fpsBox.Value);
-        draft.Touch = touchSwitch.IsOn;
-        draft.Audio = audioSwitch.IsOn;
-        draft.WirelessSsid = ssidBox.Text.Trim();
-        draft.WirelessPassword = wifiPasswordBox.Password;
-        draft.WirelessBand = (bandBox.SelectedItem as ComboBoxItem)?.Tag as string == "2.4" ? "2.4" : "5";
-
-        return new SettingsResult { Settings = draft, ClearTrust = clearTrust.IsChecked == true };
+        var root = new Grid();
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        Grid.SetRow(header, 0);
+        Grid.SetRow(scroll, 1);
+        Grid.SetRow(footer, 2);
+        root.Children.Add(header);
+        root.Children.Add(scroll);
+        root.Children.Add(footer);
+        Content = root;
+        HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        VerticalContentAlignment = VerticalAlignment.Stretch;
     }
 
     private static string? Validate(string identity, string bluetooth, string ip, double port, double fps, ComboBoxItem? resolution)

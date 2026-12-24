@@ -35,16 +35,27 @@ public partial class App : Application
             return;
         }
 
-        _window = new MainWindow();
-        _window.Activate();
+        var window = new MainWindow();
+        _window = window;
+
+        var autoStart = commandLine.Contains("--autostart");
+        if (autoStart && window.SettingsMinimizeToTray)
+            window.StartHiddenToTray();
+        else
+            window.Activate();
 
         // 开发/自测用：--wireless 直接开始无线配对（不弹防火墙 UAC）；--seconds N 到时自动关窗。
         if (commandLine.Contains("--wireless"))
         {
-            var window = (MainWindow)_window;
             window.StartWirelessForTest();
             if (int.TryParse(GetArg(commandLine, "--seconds"), out var seconds) && seconds > 0)
                 ScheduleClose(window, seconds);
+        }
+        else
+        {
+            if (!(autoStart && window.SettingsMinimizeToTray))
+                window.ApplyStartupWindowOptions();
+            window.StartAutoConnect();
         }
     }
 

@@ -15,6 +15,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
     <AssemblyName>OpenHC.Desktop</AssemblyName>
+    <Version>0.1.0</Version>
     <ApplicationIcon>Assets\openhc.ico</ApplicationIcon>
   </PropertyGroup>
 

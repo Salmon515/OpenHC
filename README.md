@@ -1,4 +1,4 @@
-# OpenHC2Windows
+# OpenHC（Windows 电脑版）
 
 把华为 HiCar 手机投到 **Windows 电脑**上：电脑上显示手机画面，用鼠标点按/拖动，在电脑上播放手机声音。
 
@@ -16,6 +16,8 @@
 - **投屏**：H.264 硬解，默认 60fps；鼠标点击、拖动；F11 全屏，Esc 退出全屏。
 - **声音**：电脑端播放手机 PCM 音频（实验，可在设置里关掉）。
 - **返回键**：底栏中央，发送手机返回键。
+- **设置二级页面**：分辨率可选预设或自定义，内置诊断和关于（版本号、开源仓库地址）。
+- **启动选项**：开机自启、关闭窗口最小化到托盘、启动自动全屏，以及按上次成功连接方式自动连接。
 - **免码回连**：首次配对显示 6 位连接码，之后走信任库（Windows DPAPI 加密）。
 - **界面**：沉浸式标题栏、Mica 背景、日志面板、USB/WiFi 诊断。
 - **有线 USB**：carInfo + Windows `UsbNcm.sys` + 静态 IP + 防火墙（实验，待完整验证）。
@@ -25,7 +27,7 @@
 ```
 华为手机 ══ 蓝牙 RFCOMM / SSP ══ Windows 电脑
    │                               │
-   │  ① 扫码/发现，连蓝牙控制通道   │  OpenHC2Windows（C# + WinUI 3）
+   │  ① 扫码/发现，连蓝牙控制通道   │  OpenHC（C# + WinUI 3）
    │  ② 系统蓝牙配对               │  ├─ 32feet/WinRT：RFCOMM + SDP + BLE 发现
    │  ③ 认证，拿到会话密钥         │  ├─ 移动热点/同一 WiFi：手机连电脑的 IP
    │  ④ 同一 WiFi 上的 TCP        │  ├─ Media Foundation：硬解 H.264
@@ -87,8 +89,8 @@ powershell -ExecutionPolicy Bypass -File desktop\build.ps1
 powershell -ExecutionPolicy Bypass -File desktop\installer\build-installer.ps1
 ```
 
-产物在 `desktop\installer\output\`：`OpenHC2Windows-Setup-0.1.0-x64.exe` 和 `.sha256`。
-用户级安装到 `%LOCALAPPDATA%\Programs\OpenHC2Windows`，不要求管理员权限；创建开始菜单项和可选的桌面快捷方式；
+产物在 `desktop\installer\output\`：`OpenHC-Setup-0.1.0-x64.exe` 和 `.sha256`。
+用户级安装到 `%LOCALAPPDATA%\Programs\OpenHC`，不要求管理员权限；创建开始菜单项和可选的桌面快捷方式；
 卸载不删除 `%LOCALAPPDATA%\OpenHC` 里的设置和信任库。安装包不包含 `openhc-identity.json`。
 详见 [desktop/installer/README.md](desktop/installer/README.md)。
 
@@ -108,7 +110,7 @@ powershell -ExecutionPolicy Bypass -File desktop\installer\build-installer.ps1
 3. 点「无线连接」。如果弹出 UAC（防火墙），允许。
 4. 电脑显示二维码和 6 位连接码；用手机 HiCar 扫码。
 5. 手机第一次会弹系统蓝牙配对，点「配对」；认证后手机会加入 WiFi，画面出现。
-6. 结束后点「断开」；下次重新扫码（自动回连未做）。
+6. 结束后点「断开」；下次启动会自动按上次成功连接方式开始连接，手机仍按 HiCar 提示操作。
 
 > 手机弹窗里显示的车机名取自二维码的 `devicename`，桌面版默认用电脑名。
 
@@ -137,7 +139,7 @@ powershell -ExecutionPolicy Bypass -File desktop\installer\build-installer.ps1
 
 ## 已知限制
 
-- 只支持同一 WiFi/局域网；**电脑开热点、直连、自动回连还没做**。
+- 只支持同一 WiFi/局域网；**电脑开热点/直连、连接中断后的自动重连还没做**。
 - 电脑端麦克风未接入；音频只支持 PCM，暂不支持 AAC。
 - 返回键可用；主页/多任务/音量键在当前手机不生效。
 - 120fps 可协商但更卡，建议 60。

@@ -43,7 +43,7 @@ Write-Host "==> Compiling the installer with $iscc"
 & $iscc "/DAppVersion=$Version" (Join-Path $installer "OpenHC2Windows.iss")
 if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE." }
 
-$exe = Join-Path $output ("OpenHC2Windows-Setup-$Version-x64.exe")
+$exe = Join-Path $output ("OpenHC-Setup-$Version-x64.exe")
 if (-not (Test-Path $exe)) { throw "Installer not found: $exe" }
 
 $hash = (Get-FileHash -Path $exe -Algorithm SHA256).Hash.ToLowerInvariant()

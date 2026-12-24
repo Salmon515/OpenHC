@@ -28,6 +28,15 @@ public sealed class AppSettings
     /// <summary>无线连接时在电脑上播放手机声音（目前按 PCM 声明）。</summary>
     public bool Audio { get; set; } = true;
 
+    // ---------------------------------------------------------------- 启动与窗口
+
+    public bool AutoStart { get; set; }
+    public bool MinimizeToTray { get; set; }
+    public bool AutoFullScreen { get; set; }
+
+    /// <summary>上次成功进入投屏的连接方式："wireless" / "wired"；空表示不自动连接。</summary>
+    public string LastConnectionMode { get; set; } = "";
+
     // ---------------------------------------------------------------- 无线（同一局域网）
 
     /// <summary>电脑和手机共用的 WiFi 名称；留空则用电脑当前连接的 WiFi。</summary>
@@ -105,6 +114,7 @@ public sealed class AppSettings
         if (Density <= 0) Density = 1.0;
         WirelessSsid = WirelessSsid.Trim();
         if (WirelessBand is not ("5" or "2.4")) WirelessBand = "5";
+        if (LastConnectionMode is not ("wireless" or "wired")) LastConnectionMode = "";
     }
 
     private static readonly byte[] WifiEntropy = "OpenHC.Desktop.Wifi.v1"u8.ToArray();

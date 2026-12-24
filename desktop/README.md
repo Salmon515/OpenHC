@@ -38,9 +38,10 @@
 - 电脑端播放手机声音（PCM，实验）；底部状态栏提供手机返回键。
 - 沉浸式标题栏 + Mica 背景（Windows 11；Windows 10 自动退回普通背景）。
 - 日志面板、USB/WiFi 诊断。
+- 设置二级页面（分辨率自定义、诊断、关于）；开机自启、关闭到托盘、启动自动全屏、自动连接上次成功方式。
 - 自动发送 carInfo、发现 UsbNcm 网卡、配置静态 IP、添加防火墙规则（一次 UAC 授权）。
 
-**暂未实现**：电脑开热点/自动回连、麦克风、方向盘/媒体键、缩放/多指手势、多显示器、开机自启。
+**暂未实现**：电脑开热点/直连、连接中断后的自动重连、麦克风、方向盘/媒体键、缩放/多指手势、多显示器。
 
 ## 环境要求
 
@@ -85,8 +86,8 @@ powershell -ExecutionPolicy Bypass -File desktop\build.ps1
 powershell -ExecutionPolicy Bypass -File desktop\installer\build-installer.ps1
 ```
 
-产物在 `desktop\installer\output\`：`OpenHC2Windows-Setup-0.1.0-x64.exe` 和 `.sha256`。
-用户级安装到 `%LOCALAPPDATA%\Programs\OpenHC2Windows`，创建开始菜单项和可选的桌面快捷方式；
+产物在 `desktop\installer\output\`：`OpenHC-Setup-0.1.0-x64.exe` 和 `.sha256`。
+用户级安装到 `%LOCALAPPDATA%\Programs\OpenHC`，创建开始菜单项和可选的桌面快捷方式；
 支持 `/VERYSILENT` 静默安装，卸载不删除 `%LOCALAPPDATA%\OpenHC`。详见
 [installer/README.md](installer/README.md)。
 
@@ -151,7 +152,7 @@ powershell -ExecutionPolicy Bypass -File desktop\installer\build-installer.ps1
 2. 点「无线连接」；如果弹出 UAC（防火墙），允许。
 3. 电脑显示二维码和 6 位连接码。用手机 HiCar 扫码，或点手机上的「发现车机」提示后输入连接码。附近发现取决于 Windows 的 BLE 支持。
 4. 手机通过蓝牙连电脑；第一次会弹系统蓝牙配对，在手机上点「配对」（电脑会自动发起），认证后加入 WiFi，画面出现。
-5. 结束时点「断开」；下次重新扫码（自动回连还没做）。
+5. 结束时点「断开」；下次启动会自动按上次成功连接方式开始连接，手机仍按 HiCar 提示操作。
 
 **排查**
 
@@ -163,7 +164,7 @@ powershell -ExecutionPolicy Bypass -File desktop\installer\build-installer.ps1
 - 第一次连接卡在「等待手机连入」后超时：Windows 防火墙规则按 exe 路径生效，换了构建目录要重新允许一次；
   正常模式会在显示二维码前请求 UAC。取消过授权的话，点「无线连接」重试并允许。
 - 手机在 2.4 GHz 网络就把设置里的频段改成 2.4；5 GHz 网络保持 5。
-- 电脑端没有开热点：这里用的是现有 WiFi；开热点、自动回连还没做。
+- 电脑端没有开热点：这里用的是现有 WiFi；开热点、连接中断后的自动重连还没做。
 
 ## 常见问题
 

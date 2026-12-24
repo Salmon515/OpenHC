@@ -1,4 +1,4 @@
-OpenHC2Windows installer
+OpenHC installer
 
 - Installs for the current user; no administrator rights required.
 - Creates a Start Menu entry and an optional desktop shortcut.

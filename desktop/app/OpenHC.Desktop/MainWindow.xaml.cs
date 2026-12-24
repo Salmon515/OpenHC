@@ -32,6 +32,8 @@ public sealed partial class MainWindow : Window
     private ISessionHost? _host;
     private H264Player? _player;
     private PcmAudioPlayer? _audioPlayer;
+    private TrayIcon? _tray;
+    private bool _exitRequested;
     private WirelessPlatform? _wirelessPlatform;
     private readonly HashSet<ulong> _pairAttempted = new();
     private bool _autoPairTried;
@@ -75,6 +77,8 @@ public sealed partial class MainWindow : Window
             LogPanel.MaxHeight = Math.Min(190, height < 340 ? height / 6 : height / 4);
         };
         Closed += OnWindowClosed;
+        try { AppWindow.Closing += OnAppWindowClosing; }
+        catch (Exception e) { AppLog.Warn("注册关闭事件失败：" + e.Message); }
 
         UpdateIdentitySummary();
         if (string.IsNullOrWhiteSpace(_settings.IdentityPath))
@@ -177,7 +181,7 @@ public sealed partial class MainWindow : Window
             await ShowMessageAsync("需要身份文件",
                 "和安卓版一样，OpenHC 需要你自己车机导出的 openhc-identity.json。\n\n" +
                 "点「设置」，在「身份文件」里选择它。仓库里的 identity.example.json 只是格式示例，不能连真机。");
-            await ShowSettingsAsync();
+            ShowSettingsPage();
             return;
         }
 
@@ -264,7 +268,7 @@ public sealed partial class MainWindow : Window
             await ShowMessageAsync("需要身份文件",
                 "和安卓版一样，OpenHC 需要你自己车机导出的 openhc-identity.json。\n\n" +
                 "点「设置」，在「身份文件」里选择它。仓库里的 identity.example.json 只是格式示例，不能连真机。");
-            await ShowSettingsAsync();
+            ShowSettingsPage();
             return;
         }
 
@@ -274,8 +278,8 @@ public sealed partial class MainWindow : Window
                 "无线连接要让手机加入电脑所在的 WiFi，需要 WiFi 密码。\n\n" +
                 "点「设置」，在「无线（同一 WiFi）」里填写 WiFi 密码；WiFi 名称留空会使用电脑当前连接的 WiFi。\n" +
                 "手机不需要关闭 USB 调试。");
-            await ShowSettingsAsync();
-            if (string.IsNullOrWhiteSpace(_settings.WirelessPassword)) return;
+            ShowSettingsPage();
+            return;
         }
 
         string json;
@@ -417,6 +421,7 @@ public sealed partial class MainWindow : Window
         PinText.Text = string.Join(" ", pinCode.ToCharArray());
         PinText.Visibility = Visibility.Visible;
         EmptyState.Visibility = Visibility.Visible;
+        Player.Visibility = Visibility.Collapsed;
         AppLog.Info("无线配对二维码已就绪（蓝牙控制监听已开好）");
         SetStatus("用手机 HiCar 扫码连接",
             "手机和电脑连同一个 WiFi；第一次连入时如果手机弹出系统蓝牙配对，请点「配对」确认；USB 调试可以继续开着。", false);
@@ -636,7 +641,7 @@ public sealed partial class MainWindow : Window
     private void SetSessionButtons(bool wireless)
     {
         var active = _host != null;
-        BackButton.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
+        BackButton.Visibility = Visibility.Collapsed;
         ConnectButton.Content = active && !wireless ? "断开" : "连接手机";
         ConnectButton.IsEnabled = !active || !wireless;
         WirelessButton.Content = active && wireless ? "断开" : "无线连接";
@@ -771,7 +776,7 @@ public sealed partial class MainWindow : Window
         Progress.IsActive = false;
         SetSessionButtons(false);
         EmptyState.Visibility = Visibility.Visible;
-        Player.Visibility = Visibility.Visible;
+        Player.Visibility = Visibility.Collapsed;
 
         var bluetoothFailure = platform != null &&
             (reason.Contains("蓝牙控制通道失败", StringComparison.Ordinal) ||
@@ -826,7 +831,7 @@ public sealed partial class MainWindow : Window
         Progress.IsActive = false;
         SetSessionButtons(false);
         EmptyState.Visibility = Visibility.Visible;
-        Player.Visibility = Visibility.Visible;
+        Player.Visibility = Visibility.Collapsed;
         SetStatus(status, DefaultHint, false);
 
         if (host != null)
@@ -855,7 +860,7 @@ public sealed partial class MainWindow : Window
     private void ResetForConnect(int port, bool wireless = false)
     {
         EmptyState.Visibility = Visibility.Visible;
-        Player.Visibility = Visibility.Visible;
+        Player.Visibility = Visibility.Collapsed;
         PinText.Visibility = Visibility.Collapsed;
         QrPanel.Visibility = Visibility.Collapsed;
         Progress.IsActive = true;
@@ -907,12 +912,20 @@ public sealed partial class MainWindow : Window
     {
         EmptyState.Visibility = Visibility.Collapsed;
         Player.Visibility = Visibility.Visible;
+        BackButton.Visibility = Visibility.Visible;
         Progress.IsActive = false;
         PinText.Visibility = Visibility.Collapsed;
         QrPanel.Visibility = Visibility.Collapsed;
         SetStatus("投屏中", "", false);
         UpdateViewport();
         AppLog.Info("收到首帧，开始出画面");
+
+        var mode = _wirelessPlatform != null ? "wireless" : "wired";
+        if (!string.Equals(_settings.LastConnectionMode, mode, StringComparison.Ordinal))
+        {
+            _settings.LastConnectionMode = mode;
+            try { _settings.Save(); } catch (Exception e) { AppLog.Warn("保存连接方式失败：" + e.Message); }
+        }
     }
 
     private void UpdateViewport()
@@ -1073,27 +1086,40 @@ public sealed partial class MainWindow : Window
 
     // ---------------------------------------------------------------- 设置/全屏/日志
 
-    private async void SettingsButton_Click(object sender, RoutedEventArgs e) => await ShowSettingsAsync();
-
-    private async Task ShowSettingsAsync()
+    private void SettingsButton_Click(object sender, RoutedEventArgs e)
     {
-        await _dialogGate.WaitAsync();
-        SettingsResult? result;
         try
         {
-            result = await SettingsDialog.ShowAsync(this, _settings, _host?.PeerCount ?? 0);
+            ShowSettingsPage();
         }
-        catch (Exception e)
+        catch (Exception ex)
         {
-            AppLog.Error("打开设置失败", e);
-            return;
+            AppLog.Error("打开设置失败", ex);
         }
-        finally
-        {
-            _dialogGate.Release();
-        }
-        if (result == null) return;
+    }
 
+    private void ShowSettingsPage()
+    {
+        if (SettingsHost.Visibility == Visibility.Visible) return;
+        var page = new SettingsPage(this, _settings, _host?.PeerCount ?? 0);
+        page.Saved += async result =>
+        {
+            SettingsHost.Children.Clear();
+            SettingsHost.Visibility = Visibility.Collapsed;
+            await ApplySettingsAsync(result);
+        };
+        page.Cancelled += () =>
+        {
+            SettingsHost.Children.Clear();
+            SettingsHost.Visibility = Visibility.Collapsed;
+        };
+        SettingsHost.Children.Clear();
+        SettingsHost.Children.Add(page);
+        SettingsHost.Visibility = Visibility.Visible;
+    }
+
+    private async Task ApplySettingsAsync(SettingsResult result)
+    {
         var wasConnected = _host != null;
         if (result.ClearTrust)
         {
@@ -1126,6 +1152,8 @@ public sealed partial class MainWindow : Window
         {
             AppLog.Warn("保存设置失败：" + e.Message);
         }
+        if (!StartupRegistration.SetEnabled(_settings.AutoStart))
+            AppLog.Warn("更新开机自启设置失败（可能被安全软件拦截）。");
         UpdateIdentitySummary();
 
         if (wasConnected)
@@ -1156,11 +1184,6 @@ public sealed partial class MainWindow : Window
         {
             FooterText.Text = Path.GetFileName(path);
         }
-    }
-
-    private async void DiagnoseButton_Click(object sender, RoutedEventArgs e)
-    {
-        await ShowMessageAsync("USB 诊断", UsbDiagnostics.Run());
     }
 
     private void LogToggleButton_Click(object sender, RoutedEventArgs e)
@@ -1210,6 +1233,7 @@ public sealed partial class MainWindow : Window
 
     private void OnWindowClosed(object sender, WindowEventArgs args)
     {
+        DisposeTray();
         DisposePlayer();
         DisposeAudio();
         var host = _host;
@@ -1236,6 +1260,102 @@ public sealed partial class MainWindow : Window
             try { platform?.Dispose(); } catch { }
         }
         AppLog.Info("窗口已关闭");
+    }
+
+    // ---------------------------------------------------------------- 托盘/启动
+
+    internal bool SettingsMinimizeToTray => _settings.MinimizeToTray;
+
+    internal void StartHiddenToTray()
+    {
+        try
+        {
+            HideToTray();
+        }
+        catch (Exception e)
+        {
+            AppLog.Warn("启动到托盘失败：" + e.Message);
+            Activate();
+        }
+    }
+
+    internal void ApplyStartupWindowOptions()
+    {
+        if (_settings.AutoFullScreen && _tray == null && !_fullScreen) SetFullScreen(true);
+    }
+
+    internal void StartAutoConnect()
+    {
+        if (_host != null) return;
+        var identity = _settings.IdentityPath;
+        if (string.IsNullOrWhiteSpace(identity) || !File.Exists(identity)) return;
+
+        if (_settings.LastConnectionMode == "wireless")
+        {
+            if (string.IsNullOrWhiteSpace(_settings.WirelessPassword)) return;
+            AppLog.Info("按上次成功连接方式自动开始无线连接");
+            _ = ConnectWirelessAsync();
+        }
+        else if (_settings.LastConnectionMode == "wired")
+        {
+            AppLog.Info("按上次成功连接方式自动开始有线连接");
+            _ = ConnectAsync();
+        }
+    }
+
+    private void OnAppWindowClosing(AppWindow sender, AppWindowClosingEventArgs args)
+    {
+        if (_exitRequested || !_settings.MinimizeToTray) return;
+        try
+        {
+            HideToTray();
+            args.Cancel = true;
+        }
+        catch (Exception e)
+        {
+            AppLog.Warn("最小化到托盘失败：" + e.Message);
+            DisposeTray();
+        }
+    }
+
+    private void HideToTray()
+    {
+        if (_tray == null)
+        {
+            var icon = Path.Combine(AppContext.BaseDirectory, "Assets", "openhc.ico");
+            _tray = new TrayIcon(icon, "OpenHC", RestoreFromTray, ExitFromTray, AppLog.Warn);
+        }
+        AppWindow.Hide();
+    }
+
+    private void RestoreFromTray() =>
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            try
+            {
+                AppWindow.Show();
+                Activate();
+            }
+            catch (Exception e)
+            {
+                AppLog.Warn("从托盘恢复窗口失败：" + e.Message);
+            }
+            DisposeTray();
+        });
+
+    private void ExitFromTray() =>
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            _exitRequested = true;
+            DisposeTray();
+            Close();
+        });
+
+    private void DisposeTray()
+    {
+        var tray = _tray;
+        _tray = null;
+        try { tray?.Dispose(); } catch (Exception e) { AppLog.Warn("关闭托盘图标失败：" + e.Message); }
     }
 
     // ---------------------------------------------------------------- 工具

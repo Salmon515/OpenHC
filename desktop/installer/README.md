@@ -1,4 +1,4 @@
-# OpenHC2Windows 安装包
+# OpenHC 安装包
 
 用户级单文件安装器，参考同类项目「单文件、自包含负载、可选快捷方式、静默安装、校验文件」的做法，
 用 **Inno Setup 6** 实现。安装器本身不需要管理员权限；应用首次无线连接时仍会单独请求 UAC 加防火墙规则。
@@ -27,21 +27,21 @@ powershell -ExecutionPolicy Bypass -File desktop\installer\build-installer.ps1 -
 产物：
 
 ```text
-desktop\installer\output\OpenHC2Windows-Setup-0.1.0-x64.exe
-desktop\installer\output\OpenHC2Windows-Setup-0.1.0-x64.exe.sha256
+desktop\installer\output\OpenHC-Setup-0.1.0-x64.exe
+desktop\installer\output\OpenHC-Setup-0.1.0-x64.exe.sha256
 ```
 
 版本号可以覆盖：`-Version 0.2.0`。
 
 ## 安装行为
 
-- 默认装到 `%LOCALAPPDATA%\Programs\OpenHC2Windows`，当前用户可用，不要求管理员。
+- 默认装到 `%LOCALAPPDATA%\Programs\OpenHC`，当前用户可用，不要求管理员。
 - 创建开始菜单项；桌面快捷方式是可选项。
 - 安装完成后可直接启动应用；卸载在「设置 → 应用」或开始菜单里。
 - 不打包 `openhc-identity.json`、`trust.bin`、日志和 PDB；身份文件由用户自己放到程序目录或
   `%LOCALAPPDATA%\OpenHC`。
 - 卸载只删除程序目录，不删除 `%LOCALAPPDATA%\OpenHC` 下的设置、信任库和日志。
-- 静默安装：`OpenHC2Windows-Setup-0.1.0-x64.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART`；
+- 静默安装：`OpenHC-Setup-0.1.0-x64.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART`；
   指定目录加 `/DIR="..."`。静默安装不会自动启动应用。
 - 安装包 SHA-256 写在同名 `.sha256` 文件里，可用于分发校验。
 

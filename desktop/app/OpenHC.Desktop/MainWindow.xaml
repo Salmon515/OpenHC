@@ -2,7 +2,7 @@
     x:Class="OpenHC.Desktop.MainWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    Title="OpenHC 电脑版">
+    Title="OpenHC">
 
     <Grid x:Name="Root" Background="{ThemeResource ApplicationPageBackgroundThemeBrush}"
           KeyboardAcceleratorPlacementMode="Hidden">
@@ -23,9 +23,6 @@
             <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
                 <Image x:Name="TitleBarIcon" Width="20" Height="20" VerticalAlignment="Center" />
                 <TextBlock Text="OpenHC" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
-                <Border Background="{ThemeResource AccentFillColorDefaultBrush}" CornerRadius="4" Padding="6,1" VerticalAlignment="Center">
-                    <TextBlock Text="电脑版" FontSize="10" Foreground="White" />
-                </Border>
             </StackPanel>
         </Grid>
 
@@ -49,7 +46,7 @@
         </Grid>
 
         <!-- 投屏区域 -->
-        <Grid x:Name="ProjectionArea" Grid.Row="2" Background="#FF0B0B0B">
+        <Grid x:Name="ProjectionArea" Grid.Row="2" Background="Transparent">
             <Grid.RowDefinitions>
                 <RowDefinition Height="*" />
                 <RowDefinition Height="Auto" />
@@ -59,6 +56,7 @@
                 <MediaPlayerElement x:Name="Player"
                                     AreTransportControlsEnabled="False"
                                     Stretch="Uniform"
+                                    Background="Transparent"
                                     AutoPlay="True" />
 
                 <Canvas x:Name="TouchLayer" Background="#01000000"
@@ -129,11 +127,13 @@
             <Button x:Name="BackButton" Grid.Column="1" Content="返回" Click="NavBack_Click"
                     ToolTipService.ToolTip="手机返回键" VerticalAlignment="Center" Visibility="Collapsed" />
             <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
-                <Button x:Name="DiagnoseButton" Content="诊断" Click="DiagnoseButton_Click"
-                        ToolTipService.ToolTip="检查 USB 驱动、libusb 和 UsbNcm 网卡" />
                 <Button x:Name="LogToggleButton" Content="日志" Click="LogToggleButton_Click" />
                 <Button x:Name="FullScreenButton" Content="全屏 F11" Click="FullScreenButton_Click" />
             </StackPanel>
         </Grid>
+
+        <!-- 设置二级页面 -->
+        <Grid x:Name="SettingsHost" Grid.Row="1" Grid.RowSpan="3"
+              Background="{ThemeResource ApplicationPageBackgroundThemeBrush}" Visibility="Collapsed" />
     </Grid>
 </Window>

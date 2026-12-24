@@ -5,8 +5,8 @@
   #define AppVersion "0.1.0"
 #endif
 
-#define AppName "OpenHC2Windows"
-#define AppPublisher "OpenHC2Windows"
+#define AppName "OpenHC"
+#define AppPublisher "OpenHC"
 #define AppUrl "https://atomgit.com/lqsxy/OpenHC2Windows"
 #define AppExe "OpenHC.Desktop.exe"
 ; Stable application id; do not change between releases.
@@ -30,7 +30,7 @@ MinVersion=10.0.17763
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=output
-OutputBaseFilename={#AppName}-Setup-{#AppVersion}-x64
+OutputBaseFilename=OpenHC-Setup-{#AppVersion}-x64
 Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
