@@ -13,40 +13,35 @@
 
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
         <!-- 自绘标题栏（沉浸式）。系统的最小化/最大化/关闭按钮仍然由 Windows 画在右上角。 -->
         <Grid x:Name="TitleBarDragRegion" Grid.Row="0" Height="40" Padding="14,0" Background="Transparent">
-            <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+            <StackPanel x:Name="TitleBarAppArea" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
                 <Image x:Name="TitleBarIcon" Width="20" Height="20" VerticalAlignment="Center" />
                 <TextBlock Text="OpenHC" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
             </StackPanel>
-        </Grid>
-
-        <!-- 工具栏 -->
-        <Grid x:Name="TopBar" Grid.Row="1" Padding="14,6" ColumnSpacing="12" Background="Transparent">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
-
-            <TextBlock x:Name="StatusText" Text="未连接" VerticalAlignment="Center"
-                       TextTrimming="CharacterEllipsis" Opacity="0.85" />
-
-            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                <Button x:Name="SettingsButton" Content="设置" Click="SettingsButton_Click" />
-                <Button x:Name="WirelessButton" Content="无线连接" Click="WirelessButton_Click"
-                        ToolTipService.ToolTip="手机蓝牙 + 同一 WiFi；不需要关闭 USB 调试" />
-                <Button x:Name="ConnectButton" Content="连接手机" Style="{StaticResource AccentButtonStyle}"
-                        Click="ConnectButton_Click" />
+            <StackPanel x:Name="TitleBarSettingsArea" Orientation="Horizontal" Spacing="4"
+                        VerticalAlignment="Center" Visibility="Collapsed">
+                <Button x:Name="SettingsBackButton" Click="SettingsBack_Click"
+                        Background="Transparent" BorderThickness="0" Padding="6,4"
+                        AutomationProperties.Name="返回" ToolTipService.ToolTip="返回">
+                    <FontIcon Glyph="&#xE72B;" FontFamily="Segoe MDL2 Assets" FontSize="16" />
+                </Button>
+                <TextBlock Text="设置" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
             </StackPanel>
+            <Button x:Name="SettingsButton" Click="SettingsButton_Click"
+                    HorizontalAlignment="Right" VerticalAlignment="Center"
+                    Background="Transparent" BorderThickness="0" Padding="8,4"
+                    Margin="0,0,150,0" AutomationProperties.Name="设置" ToolTipService.ToolTip="设置">
+                <FontIcon Glyph="&#xE713;" FontFamily="Segoe MDL2 Assets" FontSize="16" />
+            </Button>
         </Grid>
 
         <!-- 投屏区域 -->
-        <Grid x:Name="ProjectionArea" Grid.Row="2" Background="Transparent">
+        <Grid x:Name="ProjectionArea" Grid.Row="1" Background="Transparent">
             <Grid.RowDefinitions>
                 <RowDefinition Height="*" />
                 <RowDefinition Height="Auto" />
@@ -94,8 +89,15 @@
                                 <TextBlock x:Name="PinText" FontSize="32" FontWeight="Bold" FontFamily="Consolas"
                                            TextWrapping="Wrap" TextAlignment="Center" Visibility="Collapsed" />
                                 <TextBlock x:Name="HintText"
-                                           Text="用数据线连接华为/荣耀手机，手机选「传输文件」，关闭 USB 调试，然后点右上角「连接手机」。"
+                                           Text="用数据线连接华为/荣耀手机，手机选「传输文件」，关闭 USB 调试，然后点下方「有线连接」；或者点「无线连接」扫码。"
                                            TextWrapping="Wrap" TextAlignment="Center" Opacity="0.75" />
+                                <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center">
+                                    <Button x:Name="WirelessButton" Content="无线连接" Click="WirelessButton_Click"
+                                            Style="{StaticResource AccentButtonStyle}"
+                                            ToolTipService.ToolTip="手机蓝牙 + 同一 WiFi；不需要关闭 USB 调试" />
+                                    <Button x:Name="ConnectButton" Content="有线连接" Click="ConnectButton_Click"
+                                            ToolTipService.ToolTip="数据线连接；需要关闭 USB 调试并按 README 装 WinUSB" />
+                                </StackPanel>
                                 <ProgressRing x:Name="Progress" IsActive="False" Width="24" Height="24" Visibility="Collapsed" />
                                 <TextBlock Text="第一次使用：在「设置」里选身份文件；有线要按 README 装一次 WinUSB，无线填一次 WiFi 密码。"
                                            TextWrapping="Wrap" TextAlignment="Center" Opacity="0.55" FontSize="12" />
@@ -104,36 +106,31 @@
                     </Grid>
                 </ScrollViewer>
             </Grid>
-
-            <Border x:Name="LogPanel" Grid.Row="1" MaxHeight="190"
-                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                    BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,1,0,0"
-                    Padding="12" Visibility="Collapsed">
-                <ScrollViewer x:Name="LogScroll" VerticalScrollBarVisibility="Auto">
-                    <TextBlock x:Name="LogText" FontFamily="Consolas" FontSize="12" TextWrapping="Wrap" />
-                </ScrollViewer>
-            </Border>
         </Grid>
 
-        <!-- 底栏：车型（左） · 返回键（中） · 诊断/日志/全屏（右） -->
-        <Grid x:Name="Footer" Grid.Row="3" Padding="14,8" ColumnSpacing="12" Background="Transparent">
+        <!-- 底栏：状态/车型（左） · 返回键（中） · 断开/全屏（右） -->
+        <Grid x:Name="Footer" Grid.Row="2" Padding="14,8" ColumnSpacing="12" Background="Transparent">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
-            <TextBlock x:Name="FooterText" Grid.Column="0" Text="未选择身份文件" FontSize="12" Opacity="0.7"
-                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis" HorizontalAlignment="Left" />
+            <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                <TextBlock x:Name="StatusText" Text="未连接" FontSize="13"
+                           TextTrimming="CharacterEllipsis" HorizontalAlignment="Left" />
+                <TextBlock x:Name="FooterText" Text="未选择身份文件" FontSize="11" Opacity="0.65"
+                           TextTrimming="CharacterEllipsis" HorizontalAlignment="Left" />
+            </StackPanel>
             <Button x:Name="BackButton" Grid.Column="1" Content="返回" Click="NavBack_Click"
                     ToolTipService.ToolTip="手机返回键" VerticalAlignment="Center" Visibility="Collapsed" />
             <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
-                <Button x:Name="LogToggleButton" Content="日志" Click="LogToggleButton_Click" />
+                <Button x:Name="DisconnectButton" Content="断开" Click="DisconnectButton_Click" Visibility="Collapsed" />
                 <Button x:Name="FullScreenButton" Content="全屏 F11" Click="FullScreenButton_Click" />
             </StackPanel>
         </Grid>
 
         <!-- 设置二级页面 -->
-        <Grid x:Name="SettingsHost" Grid.Row="1" Grid.RowSpan="3"
+        <Grid x:Name="SettingsHost" Grid.Row="1" Grid.RowSpan="2"
               Background="{ThemeResource ApplicationPageBackgroundThemeBrush}" Visibility="Collapsed" />
     </Grid>
 </Window>

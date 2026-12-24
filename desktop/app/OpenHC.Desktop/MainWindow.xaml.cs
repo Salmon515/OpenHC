@@ -32,8 +32,10 @@ public sealed partial class MainWindow : Window
     private ISessionHost? _host;
     private H264Player? _player;
     private PcmAudioPlayer? _audioPlayer;
+    private PcmMicCapture? _micCapture;
     private TrayIcon? _tray;
     private bool _exitRequested;
+    private SettingsPage? _settingsPage;
     private WirelessPlatform? _wirelessPlatform;
     private readonly HashSet<ulong> _pairAttempted = new();
     private bool _autoPairTried;
@@ -71,11 +73,6 @@ public sealed partial class MainWindow : Window
         TouchLayer.SizeChanged += (_, _) => UpdateViewport();
         Player.SizeChanged += (_, _) => UpdateViewport();
         EmptyState.SizeChanged += (_, _) => UpdateEmptyLayout();
-        ProjectionArea.SizeChanged += (_, e) =>
-        {
-            var height = e.NewSize.Height;
-            LogPanel.MaxHeight = Math.Min(190, height < 340 ? height / 6 : height / 4);
-        };
         Closed += OnWindowClosed;
         try { AppWindow.Closing += OnAppWindowClosing; }
         catch (Exception e) { AppLog.Warn("注册关闭事件失败：" + e.Message); }
@@ -104,6 +101,17 @@ public sealed partial class MainWindow : Window
         catch (Exception e)
         {
             AppLog.Warn("启用沉浸式标题栏失败：" + e.Message);
+        }
+
+        try
+        {
+            var inset = AppWindow.TitleBar.RightInset;
+            if (inset <= 0) inset = 138;
+            SettingsButton.Margin = new Thickness(0, 0, inset + 8, 0);
+        }
+        catch (Exception e)
+        {
+            AppLog.Warn("设置标题栏图标位置失败：" + e.Message);
         }
 
         try
@@ -328,6 +336,7 @@ public sealed partial class MainWindow : Window
                 KeyInput = true,
                 MediaKeyInput = false,
                 Audio = _settings.Audio,
+                Mic = _settings.Mic,
                 TrustFile = AppPaths.TrustFile,
             }, platform);
         }
@@ -392,6 +401,18 @@ public sealed partial class MainWindow : Window
             try { _audioPlayer?.Push(data, rate, channels, bits, codec, order); }
             catch (Exception e) { AppLog.Warn("音频播放失败：" + e.Message); }
         };
+        host.MicEvent += message => AppLog.Info("麦克风：" + message);
+        host.MicStarted += (sampleRate, channels, codec) => EnqueueUi(() =>
+        {
+            if (!string.Equals(codec, "PCM", StringComparison.OrdinalIgnoreCase))
+            {
+                AppLog.Warn($"麦克风：手机要 {codec}，当前只支持 PCM");
+                return;
+            }
+            _micCapture ??= new PcmMicCapture(data => host.SendMicAudio(data), AppLog.Warn);
+            _micCapture.Start(sampleRate, channels);
+        });
+        host.MicStopped += () => EnqueueUi(() => _micCapture?.Stop());
 
         host.PairingReady += (qrCode, pinCode) => OnUi(() =>
         {
@@ -642,10 +663,13 @@ public sealed partial class MainWindow : Window
     {
         var active = _host != null;
         BackButton.Visibility = Visibility.Collapsed;
-        ConnectButton.Content = active && !wireless ? "断开" : "连接手机";
-        ConnectButton.IsEnabled = !active || !wireless;
-        WirelessButton.Content = active && wireless ? "断开" : "无线连接";
-        WirelessButton.IsEnabled = !active || wireless;
+        ConnectButton.Content = "有线连接";
+        ConnectButton.IsEnabled = !active;
+        ConnectButton.Visibility = active ? Visibility.Collapsed : Visibility.Visible;
+        WirelessButton.Content = "无线连接";
+        WirelessButton.IsEnabled = !active;
+        WirelessButton.Visibility = active ? Visibility.Collapsed : Visibility.Visible;
+        DisconnectButton.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void DisposeWirelessPlatform()
@@ -962,9 +986,17 @@ public sealed partial class MainWindow : Window
 
     private void DisposeAudio()
     {
+        DisposeMic();
         var audio = _audioPlayer;
         _audioPlayer = null;
         try { audio?.Dispose(); } catch (Exception e) { AppLog.Warn("关闭音频时出错：" + e.Message); }
+    }
+
+    private void DisposeMic()
+    {
+        var mic = _micCapture;
+        _micCapture = null;
+        try { mic?.Dispose(); } catch (Exception e) { AppLog.Warn("关闭麦克风时出错：" + e.Message); }
     }
 
     // ---------------------------------------------------------------- 底部返回键
@@ -1101,22 +1133,35 @@ public sealed partial class MainWindow : Window
     private void ShowSettingsPage()
     {
         if (SettingsHost.Visibility == Visibility.Visible) return;
-        var page = new SettingsPage(this, _settings, _host?.PeerCount ?? 0);
+        var page = new SettingsPage(this, _settings, _host?.PeerCount ?? 0, () => _uiLog.ToString());
+        _settingsPage = page;
         page.Saved += async result =>
         {
-            SettingsHost.Children.Clear();
-            SettingsHost.Visibility = Visibility.Collapsed;
+            CloseSettingsPage();
             await ApplySettingsAsync(result);
-        };
-        page.Cancelled += () =>
-        {
-            SettingsHost.Children.Clear();
-            SettingsHost.Visibility = Visibility.Collapsed;
         };
         SettingsHost.Children.Clear();
         SettingsHost.Children.Add(page);
         SettingsHost.Visibility = Visibility.Visible;
+        TitleBarAppArea.Visibility = Visibility.Collapsed;
+        TitleBarSettingsArea.Visibility = Visibility.Visible;
+        SettingsButton.Visibility = Visibility.Collapsed;
+        AppLog.Info("打开设置页面");
     }
+
+    private void CloseSettingsPage()
+    {
+        if (_settingsPage == null) return;
+        _settingsPage = null;
+        SettingsHost.Children.Clear();
+        SettingsHost.Visibility = Visibility.Collapsed;
+        TitleBarAppArea.Visibility = Visibility.Visible;
+        TitleBarSettingsArea.Visibility = Visibility.Collapsed;
+        SettingsButton.Visibility = Visibility.Visible;
+        AppLog.Info("关闭设置页面");
+    }
+
+    private void SettingsBack_Click(object sender, RoutedEventArgs e) => _settingsPage?.CommitAndClose();
 
     private async Task ApplySettingsAsync(SettingsResult result)
     {
@@ -1157,7 +1202,7 @@ public sealed partial class MainWindow : Window
         UpdateIdentitySummary();
 
         if (wasConnected)
-            await ShowMessageAsync("设置已保存", "连接参数会在下次连接时生效。");
+            AppLog.Info("设置已保存，连接参数会在下次连接时生效。");
         else if (identityChanged)
             AppLog.Info("身份文件已切换：" + (_settings.IdentityPath ?? "（未选择）"));
     }
@@ -1186,12 +1231,10 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private void LogToggleButton_Click(object sender, RoutedEventArgs e)
+    private async void DisconnectButton_Click(object sender, RoutedEventArgs e)
     {
-        var show = LogPanel.Visibility != Visibility.Visible;
-        LogPanel.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-        LogToggleButton.Content = show ? "隐藏日志" : "日志";
-        if (show) LogScroll.ChangeView(null, LogScroll.ScrollableHeight, null);
+        if (_host == null) return;
+        await DisconnectAsync("已断开");
     }
 
     private void FullScreenButton_Click(object sender, RoutedEventArgs e) => ToggleFullScreen();
@@ -1224,7 +1267,6 @@ public sealed partial class MainWindow : Window
             _fullScreen = false;
             return;
         }
-        TopBar.Visibility = fullScreen ? Visibility.Collapsed : Visibility.Visible;
         TitleBarDragRegion.Visibility = fullScreen ? Visibility.Collapsed : Visibility.Visible;
         Footer.Visibility = fullScreen ? Visibility.Collapsed : Visibility.Visible;
         FullScreenButton.Content = fullScreen ? "退出全屏" : "全屏 F11";
@@ -1464,8 +1506,6 @@ public sealed partial class MainWindow : Window
         _uiLog.AppendLine(line);
         if (_uiLog.Length > 200_000)
             _uiLog.Remove(0, _uiLog.Length - 150_000);
-        LogText.Text = _uiLog.ToString();
-        LogScroll.ChangeView(null, LogScroll.ScrollableHeight, null);
     }
 
     private static bool IsPortFree(int port)

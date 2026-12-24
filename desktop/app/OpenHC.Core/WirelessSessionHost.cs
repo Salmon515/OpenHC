@@ -36,6 +36,12 @@ public sealed class WirelessSessionHost : ISessionHost, DesktopWirelessListener,
     /// <summary>音频数据会话的状态和诊断。</summary>
     public event Action<string>? AudioEvent;
 
+    /// <summary>手机开始/改变麦克风采集：采样率、声道、编码。</summary>
+    public event Action<int, int, string>? MicStarted;
+
+    public event Action? MicStopped;
+    public event Action<string>? MicEvent;
+
     /// <summary>蓝牙控制监听已开好：显示二维码和连接码。</summary>
     public event Action<string, string>? PairingReady;
     public event Action<string>? WirelessStatus;
@@ -58,7 +64,8 @@ public sealed class WirelessSessionHost : ISessionHost, DesktopWirelessListener,
             options.KeyInput,
             options.MediaKeyInput,
             options.Audio,
-            Environment.MachineName);
+            Environment.MachineName,
+            options.Mic);
         _session = new DesktopWirelessSession(_config, this, this, this);
 
         platform.Log += message => Emit(Log, message);
@@ -228,6 +235,21 @@ public sealed class WirelessSessionHost : ISessionHost, DesktopWirelessListener,
     }
 
     public void onAudioEvent(string message) => Emit(AudioEvent, message);
+
+    public void onMicStarted(int sampleRate, int channels, string codec)
+    {
+        try { MicStarted?.Invoke(sampleRate, channels, codec); } catch { }
+    }
+
+    public void onMicStopped()
+    {
+        try { MicStopped?.Invoke(); } catch { }
+    }
+
+    public void onMicEvent(string message) => Emit(MicEvent, message);
+
+    /// <summary>把电脑麦克风采到的一块 PCM 交给会话（16 位、按手机协商的采样率/声道）。</summary>
+    public void SendMicAudio(byte[] data) => _session.sendMicAudio(data);
 
     public void onWirelessEnded(string reason)
     {

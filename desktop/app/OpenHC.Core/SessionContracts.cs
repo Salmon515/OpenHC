@@ -80,5 +80,6 @@ public sealed class WirelessOptions
     public bool KeyInput { get; init; } = true;
     public bool MediaKeyInput { get; init; }
     public bool Audio { get; init; } = true;
+    public bool Mic { get; init; }
     public required string TrustFile { get; init; }
 }

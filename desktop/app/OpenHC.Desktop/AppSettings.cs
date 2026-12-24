@@ -28,6 +28,9 @@ public sealed class AppSettings
     /// <summary>无线连接时在电脑上播放手机声音（目前按 PCM 声明）。</summary>
     public bool Audio { get; set; } = true;
 
+    /// <summary>无线连接时把电脑麦克风交给手机（实验）。</summary>
+    public bool Mic { get; set; }
+
     // ---------------------------------------------------------------- 启动与窗口
 
     public bool AutoStart { get; set; }

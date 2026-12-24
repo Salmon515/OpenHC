@@ -18,9 +18,10 @@ public sealed class SettingsPage : UserControl
     private static readonly Regex BluetoothPattern = new("^([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}$");
 
     public event Action<SettingsResult>? Saved;
-    public event Action? Cancelled;
 
-    public SettingsPage(Window window, AppSettings current, int peerCount)
+    private Func<SettingsResult?>? _buildResult;
+
+    public SettingsPage(Window window, AppSettings current, int peerCount, Func<string> logProvider)
     {
         var draft = new AppSettings
         {
@@ -35,6 +36,7 @@ public sealed class SettingsPage : UserControl
             Density = current.Density,
             Touch = current.Touch,
             Audio = current.Audio,
+            Mic = current.Mic,
             AutoStart = current.AutoStart,
             MinimizeToTray = current.MinimizeToTray,
             AutoFullScreen = current.AutoFullScreen,
@@ -45,6 +47,12 @@ public sealed class SettingsPage : UserControl
         };
 
         var panel = new StackPanel { Spacing = 14, MinWidth = 520 };
+        panel.Children.Add(new TextBlock
+        {
+            Text = "修改后返回即自动保存。",
+            Opacity = 0.6,
+            FontSize = 12,
+        });
 
         panel.Children.Add(new TextBlock
         {
@@ -192,6 +200,15 @@ public sealed class SettingsPage : UserControl
         };
         panel.Children.Add(audioSwitch);
 
+        var micSwitch = new ToggleSwitch
+        {
+            IsOn = draft.Mic,
+            Header = "无线连接时使用电脑麦克风（实验）",
+            OnContent = "开",
+            OffContent = "关",
+        };
+        panel.Children.Add(micSwitch);
+
         panel.Children.Add(new TextBlock
         {
             Text = "启动与窗口",
@@ -332,6 +349,27 @@ public sealed class SettingsPage : UserControl
 
         panel.Children.Add(new TextBlock
         {
+            Text = "日志",
+            Style = Application.Current.Resources["SubtitleTextBlockStyle"] as Style,
+            Margin = new Thickness(0, 10, 0, 0),
+        });
+        var logBox = new TextBox
+        {
+            IsReadOnly = true,
+            AcceptsReturn = true,
+            TextWrapping = TextWrapping.Wrap,
+            MaxHeight = 200,
+            FontFamily = new Microsoft.UI.Xaml.Media.FontFamily("Consolas"),
+            FontSize = 11,
+            Text = logProvider(),
+        };
+        var refreshLog = new Button { Content = "刷新日志", HorizontalAlignment = HorizontalAlignment.Left };
+        refreshLog.Click += (_, _) => logBox.Text = logProvider();
+        panel.Children.Add(refreshLog);
+        panel.Children.Add(logBox);
+
+        panel.Children.Add(new TextBlock
+        {
             Text = "关于",
             Style = Application.Current.Resources["SubtitleTextBlockStyle"] as Style,
             Margin = new Thickness(0, 10, 0, 0),
@@ -355,14 +393,22 @@ public sealed class SettingsPage : UserControl
             TextWrapping = TextWrapping.Wrap,
         });
 
-        var saveButton = new Button
+        panel.MaxWidth = 760;
+        panel.HorizontalAlignment = HorizontalAlignment.Left;
+        var body = new Grid
         {
-            Content = "保存",
-            Style = Application.Current.Resources["AccentButtonStyle"] as Style,
+            Padding = new Thickness(24, 16, 24, 20),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
         };
-        var cancelButton = new Button { Content = "取消" };
+        body.Children.Add(panel);
+        var scroll = new ScrollViewer
+        {
+            Content = body,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+        };
 
-        saveButton.Click += (_, _) =>
+        _buildResult = () =>
         {
             var error = Validate(identityBox.Text.Trim(), bluetoothBox.Text.Trim(), ipBox.Text.Trim(),
                 portBox.Value, fpsBox.Value, resolutionBox.SelectedItem as ComboBoxItem);
@@ -381,7 +427,8 @@ public sealed class SettingsPage : UserControl
             {
                 errorText.Text = error;
                 errorText.Visibility = Visibility.Visible;
-                return;
+                scroll.ChangeView(null, scroll.ScrollableHeight, null);
+                return null;
             }
 
             int width;
@@ -407,75 +454,26 @@ public sealed class SettingsPage : UserControl
             draft.Fps = double.IsNaN(fpsBox.Value) ? 60 : (int)Math.Round(fpsBox.Value);
             draft.Touch = touchSwitch.IsOn;
             draft.Audio = audioSwitch.IsOn;
+            draft.Mic = micSwitch.IsOn;
             draft.AutoStart = autoStartSwitch.IsOn;
             draft.MinimizeToTray = traySwitch.IsOn;
             draft.AutoFullScreen = fullScreenSwitch.IsOn;
             draft.WirelessSsid = ssidBox.Text.Trim();
             draft.WirelessPassword = wifiPasswordBox.Password;
             draft.WirelessBand = (bandBox.SelectedItem as ComboBoxItem)?.Tag as string == "2.4" ? "2.4" : "5";
-            Saved?.Invoke(new SettingsResult { Settings = draft, ClearTrust = clearTrust.IsChecked == true });
-        };
-        cancelButton.Click += (_, _) => Cancelled?.Invoke();
 
-        var backButton = new Button { Content = "← 返回", VerticalAlignment = VerticalAlignment.Center };
-        backButton.Click += (_, _) => Cancelled?.Invoke();
-        var title = new TextBlock
-        {
-            Text = "设置",
-            FontSize = 24,
-            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        var header = new Grid
-        {
-            Padding = new Thickness(24, 12, 24, 8),
-            ColumnSpacing = 12,
-        };
-        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        Grid.SetColumn(backButton, 0);
-        Grid.SetColumn(title, 1);
-        header.Children.Add(backButton);
-        header.Children.Add(title);
-
-        panel.MaxWidth = 760;
-        panel.HorizontalAlignment = HorizontalAlignment.Left;
-        var body = new Grid
-        {
-            Padding = new Thickness(24, 4, 24, 16),
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-        };
-        body.Children.Add(panel);
-        var scroll = new ScrollViewer
-        {
-            Content = body,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            return new SettingsResult { Settings = draft, ClearTrust = clearTrust.IsChecked == true };
         };
 
-        var footer = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Spacing = 8,
-            HorizontalAlignment = HorizontalAlignment.Right,
-            Padding = new Thickness(24, 8, 24, 16),
-        };
-        footer.Children.Add(cancelButton);
-        footer.Children.Add(saveButton);
-
-        var root = new Grid();
-        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        Grid.SetRow(header, 0);
-        Grid.SetRow(scroll, 1);
-        Grid.SetRow(footer, 2);
-        root.Children.Add(header);
-        root.Children.Add(scroll);
-        root.Children.Add(footer);
-        Content = root;
+        Content = scroll;
         HorizontalContentAlignment = HorizontalAlignment.Stretch;
         VerticalContentAlignment = VerticalAlignment.Stretch;
+    }
+
+    public void CommitAndClose()
+    {
+        var result = _buildResult?.Invoke();
+        if (result != null) Saved?.Invoke(result);
     }
 
     private static string? Validate(string identity, string bluetooth, string ip, double port, double fps, ComboBoxItem? resolution)

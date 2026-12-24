@@ -6,6 +6,8 @@ import io.github.gcbond.openhc.core.dmsdp.audio.AudioEvent
 import io.github.gcbond.openhc.core.dmsdp.audio.AudioPacket
 import io.github.gcbond.openhc.core.dmsdp.audio.AudioStreamListener
 import io.github.gcbond.openhc.core.dmsdp.audio.AudioTransport
+import io.github.gcbond.openhc.core.dmsdp.audio.MicEvent
+import io.github.gcbond.openhc.core.dmsdp.audio.MicStreamListener
 import io.github.gcbond.openhc.core.hisight.AccessUnitSink
 import io.github.gcbond.openhc.core.hisight.HiSightInput
 import io.github.gcbond.openhc.core.nearby.BleAdvertisement
@@ -13,6 +15,7 @@ import io.github.gcbond.openhc.core.nearby.NearbySession
 import io.github.gcbond.openhc.core.nearby.PairingQrCode
 import io.github.gcbond.openhc.core.nearby.WifiMode
 import io.github.gcbond.openhc.core.session.AudioSettings
+import io.github.gcbond.openhc.core.session.MicSettings
 import io.github.gcbond.openhc.core.session.WirelessTimeouts
 import io.github.gcbond.openhc.core.session.DisplaySettings
 import io.github.gcbond.openhc.core.session.SessionEvent
@@ -53,6 +56,13 @@ interface DesktopWirelessListener : DesktopListener {
     /** 音频数据会话的状态和诊断。 */
     fun onAudioEvent(message: String)
 
+    /** 手机开始/改变麦克风采集：电脑按参数开麦。 */
+    fun onMicStarted(sampleRate: Int, channels: Int, codec: String)
+
+    fun onMicStopped()
+
+    fun onMicEvent(message: String)
+
     /** 无线会话结束，只出现一次，总在最后。 */
     fun onWirelessEnded(reason: String)
 }
@@ -92,6 +102,7 @@ class DesktopWirelessConfig(
     mediaKeyInput: Boolean,
     audioEnabled: Boolean = false,
     displayName: String = "OpenHC",
+    micEnabled: Boolean = false,
 ) {
     val identity: IdentityAssets = IdentityAssets.parse(identityJson)
     val bluetoothAddress: String = bluetoothAddress
@@ -107,6 +118,7 @@ class DesktopWirelessConfig(
     val mediaKeyInput: Boolean = mediaKeyInput
     val audioEnabled: Boolean = audioEnabled
     val displayName: String = displayName
+    val micEnabled: Boolean = micEnabled
 
     init {
         require(BluetoothPattern.matches(bluetoothAddress)) { "蓝牙地址必须是 AA:BB:CC:DD:EE:FF" }
@@ -181,6 +193,23 @@ class DesktopWirelessSession(
         }
     }
 
+    private val micListener = object : MicStreamListener {
+        override fun onMicEvent(event: MicEvent) {
+            try {
+                when (event) {
+                    is MicEvent.Started ->
+                        listener.onMicStarted(event.parameters.sampleRate, event.parameters.channels, event.parameters.codec.name)
+                    is MicEvent.ParametersChanged ->
+                        listener.onMicStarted(event.parameters.sampleRate, event.parameters.channels, event.parameters.codec.name)
+                    is MicEvent.Stopped -> listener.onMicStopped()
+                    else -> listener.onMicEvent(event.toString())
+                }
+            } catch (e: Throwable) {
+                listener.onLog("麦克风事件回调出错：${e.javaClass.simpleName}: ${e.message}")
+            }
+        }
+    }
+
     private val wirelessConfig = WirelessReceiverConfig(
         identity = config.identity,
         bluetoothAddress = config.bluetoothAddress,
@@ -195,6 +224,7 @@ class DesktopWirelessSession(
         } else {
             null
         },
+        mic = if (config.micEnabled) MicSettings() else null,
         timeouts = WirelessTimeouts(phoneJoinMillis = 40_000),
     )
 
@@ -214,6 +244,7 @@ class DesktopWirelessSession(
             }
         },
         audioListener,
+        micListener,
     )
 
     private val bridge = WirelessRunnerBridge(wirelessSession) { output -> dispatchPlatform(output) }
@@ -283,6 +314,13 @@ class DesktopWirelessSession(
     fun keyUp(keyCode: Int, metaState: Long) {
         if (!keyNegotiated) return
         runner.submit { _ -> bridge.sendInput(HiSightInput.Key(HiSightInput.Key.Action.UP, keyCode, metaState)) }
+    }
+
+    /** 电脑麦克风采到的一块 PCM；任意线程调用，内部复制后交给协议线程。 */
+    fun sendMicAudio(data: ByteArray) {
+        if (!started || data.isEmpty()) return
+        val copy = data.copyOf()
+        runner.submit { now -> bridge.sendMicAudio(copy, now) }
     }
 
     // ---------------------------------------------------------------- 平台结果交回（任意线程）

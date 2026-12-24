@@ -10,5 +10,9 @@ OpenHC installer
   Bluetooth pairing on the phone.
 - If the first connection waits for the phone and times out, allow the firewall
   prompt and retry. The app asks for UAC only when adding the firewall rule.
+- Settings changes save automatically when you leave the Settings page
+  (use the back arrow in the title bar).
+- Optional microphone: enable it in Settings; the phone uses the PC
+  microphone during calls or voice assistant.
 - Uninstall keeps %LOCALAPPDATA%\OpenHC (settings, trust store, logs).
 - Project: https://atomgit.com/lqsxy/OpenHC2Windows
