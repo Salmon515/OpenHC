@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -12,7 +13,8 @@ namespace OpenHC.Desktop.Video;
 /// 把协议层交出来的 H.264 Annex-B 帧喂给 Windows Media Foundation（MediaStreamSource + MediaPlayer），
 /// 由系统硬解并在 MediaPlayerElement 里显示。
 ///
-/// 手机发的是实时流：不按 PTS 做严格同步，时间戳只用于让解码器按顺序出帧；队列积压时丢到最近的关键帧为止。
+/// 手机发的是实时流：时间轴按**到达时间**排，不跟手机 PTS 走。按 PTS 排时，只要网络/编码有一点积压，
+/// 播放器就会把积压当成“未来时间”等着，画面就变成几秒才动一次。
 /// </summary>
 public sealed class H264Player : IDisposable
 {
@@ -20,6 +22,7 @@ public sealed class H264Player : IDisposable
     private readonly DispatcherQueue _dispatcher;
     private readonly Action<string> _log;
     private readonly object _gate = new();
+    private readonly Stopwatch _clock = new();
 
     private readonly Queue<Frame> _queue = new();
     private readonly List<PendingRequest> _pending = new();
@@ -33,19 +36,17 @@ public sealed class H264Player : IDisposable
     private int _configuredWidth;
     private int _configuredHeight;
     private long _durationTicks;
-    private long _firstPtsUs = -1;
-    private long _lastPtsUs = -1;
+    private long _playStartedTicks = -1;
     private long _lastTimestamp = -1;
     private int _naturalWidth;
     private int _naturalHeight;
     private long _samplesDelivered;
     private long _samplesEnqueued;
+    private long _keyFramesEnqueued;
     private long _lastStatsEnqueued;
     private long _lastStatsDelivered;
+    private long _lastStatsKeyFrames;
     private long _lastStatsTick;
-    private long _lastDeliveredTimestamp = -1;
-    private long _ptsBaseTimestamp;
-    private bool _resyncPts;
 
     public event Action<int, int>? VideoSizeChanged;
     public event Action<string>? Failed;
@@ -89,6 +90,7 @@ public sealed class H264Player : IDisposable
         _configuredHeight = height;
         _fps = fps is > 0 and <= 240 ? fps : 30;
         _durationTicks = Math.Max(1, TimeSpan.TicksPerSecond / _fps);
+        _clock.Restart();
 
         try
         {
@@ -118,6 +120,7 @@ public sealed class H264Player : IDisposable
             _player.MediaFailed += OnMediaFailed;
             _player.Source = MediaSource.CreateFromMediaStreamSource(_source);
             _element.SetMediaPlayer(_player);
+            _playStartedTicks = _clock.Elapsed.Ticks;
             _player.Play();
 
             _sizeTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
@@ -144,57 +147,26 @@ public sealed class H264Player : IDisposable
 
         lock (_gate)
         {
-            var timestamp = NextTimestamp(ptsMicros);
+            var timestamp = NextTimestamp();
             _queue.Enqueue(new Frame(data, timestamp, _durationTicks, keyFrame));
             _samplesEnqueued++;
-            // 实时投屏最多留约 1 秒；再多就丢到最近关键帧，并把时间轴拉回“现在”。
+            if (keyFrame) _keyFramesEnqueued++;
+            // 实时投屏最多留约 1 秒；再多就丢到最近关键帧。
             if (_queue.Count > Math.Max(30, _fps)) DropBeforeNewestKeyFrame();
             PumpLocked();
         }
     }
 
-    private long NextTimestamp(long ptsUs)
+    /// <summary>
+    /// 用“到达时间”排时间轴，手机 PTS 不参与。实时投屏里按 PTS 排时，只要有一点点积压，
+    /// 播放器就会把积压当成未来时间等着，表现就是画面两秒才动一次（正好是一个 GOP）。
+    /// </summary>
+    private long NextTimestamp()
     {
-        if (_lastTimestamp < 0)
-        {
-            _lastTimestamp = 0;
-            _firstPtsUs = ptsUs;
-            _ptsBaseTimestamp = 0;
-            _lastPtsUs = ptsUs;
-            return 0;
-        }
-        if (_firstPtsUs < 0)
-        {
-            _firstPtsUs = ptsUs;
-            _ptsBaseTimestamp = 0;
-        }
-
-        // 刚丢过帧：从下一个到达的帧重新对齐 PTS，不然播放器还会按旧时间轴等好几秒。
-        if (_resyncPts)
-        {
-            _resyncPts = false;
-            _firstPtsUs = ptsUs;
-            _ptsBaseTimestamp = _lastTimestamp + _durationTicks;
-            _lastTimestamp = _ptsBaseTimestamp;
-            _lastPtsUs = ptsUs;
-            return _lastTimestamp;
-        }
-
-        if (ptsUs > 0 && ptsUs >= _firstPtsUs)
-        {
-            var candidate = _ptsBaseTimestamp + (ptsUs - _firstPtsUs) * 10; // 1us = 10 * 100ns
-            if (candidate > _lastTimestamp && candidate - _lastTimestamp < TimeSpan.TicksPerSecond * 5)
-            {
-                _lastTimestamp = candidate;
-                _lastPtsUs = ptsUs;
-                return candidate;
-            }
-        }
-
-        // PTS 缺失、重复或大跳变：按帧率推一个连续时间轴。
-        _lastTimestamp += _durationTicks;
-        _lastPtsUs = ptsUs;
-        return _lastTimestamp;
+        var timestamp = _playStartedTicks < 0 ? 0 : Math.Max(0, _clock.Elapsed.Ticks - _playStartedTicks);
+        if (timestamp <= _lastTimestamp) timestamp = _lastTimestamp + 1;
+        _lastTimestamp = timestamp;
+        return timestamp;
     }
 
     private void DropBeforeNewestKeyFrame()
@@ -204,23 +176,15 @@ public sealed class H264Player : IDisposable
         if (lastKey < 0)
         {
             _queue.Clear();
-            _resyncPts = true;
             _log("视频积压，队列里没有关键帧，清空等待下一个关键帧");
             return;
         }
 
-        // 关键帧紧接“已经送出的最后一帧”重新排时间轴。继续用手机原始 PTS 的话，
-        // 播放器会把积压的时间当成未来时间，画面就会几秒才动一次。
-        var timestamp = Math.Max(0, _lastDeliveredTimestamp) + _durationTicks;
+        // 只保留最新关键帧，其余丢掉；新帧继续按到达时间排，不再等旧 PTS 时间轴。
+        var timestamp = NextTimestamp();
         _queue.Clear();
-        for (var i = lastKey; i < frames.Length; i++)
-        {
-            _queue.Enqueue(frames[i] with { Timestamp = timestamp });
-            timestamp += _durationTicks;
-        }
-        _lastTimestamp = timestamp - _durationTicks;
-        _resyncPts = true;
-        _log($"视频积压，丢到最近关键帧（保留 {_queue.Count} 帧，时间轴重置到 {TimeSpan.FromTicks(_lastTimestamp).TotalMilliseconds:F0} ms）");
+        _queue.Enqueue(frames[lastKey] with { Timestamp = timestamp });
+        _log($"视频积压，丢到最近关键帧（保留 1 帧）");
     }
 
     private void LogStats()
@@ -229,13 +193,13 @@ public sealed class H264Player : IDisposable
         long enqueued;
         long delivered;
         int queue;
-        int pending;
+        long keyFrames;
         lock (_gate)
         {
             enqueued = _samplesEnqueued;
             delivered = _samplesDelivered;
+            keyFrames = _keyFramesEnqueued;
             queue = _queue.Count;
-            pending = _pending.Count;
         }
 
         var now = Environment.TickCount64;
@@ -244,6 +208,7 @@ public sealed class H264Player : IDisposable
             _lastStatsTick = now;
             _lastStatsEnqueued = enqueued;
             _lastStatsDelivered = delivered;
+            _lastStatsKeyFrames = keyFrames;
             return;
         }
 
@@ -251,10 +216,15 @@ public sealed class H264Player : IDisposable
         if (seconds <= 0) return;
         var inRate = (enqueued - _lastStatsEnqueued) / seconds;
         var outRate = (delivered - _lastStatsDelivered) / seconds;
+        var keyRate = (keyFrames - _lastStatsKeyFrames) / seconds;
         _lastStatsTick = now;
         _lastStatsEnqueued = enqueued;
         _lastStatsDelivered = delivered;
-        _log($"视频统计：到达 {inRate:F1}/s，解码 {outRate:F1}/s，队列 {queue}，等待请求 {pending}");
+        _lastStatsKeyFrames = keyFrames;
+
+        var position = _player?.PlaybackSession.Position.TotalMilliseconds ?? -1;
+        var state = _player?.PlaybackSession.PlaybackState;
+        _log($"视频统计：到达 {inRate:F1}/s（关键帧 {keyRate:F1}/s），解码 {outRate:F1}/s，队列 {queue}，位置 {position:F0}ms，{state}");
     }
 
     private void OnSampleRequested(MediaStreamSource sender, MediaStreamSourceSampleRequestedEventArgs args)
@@ -310,7 +280,6 @@ public sealed class H264Player : IDisposable
             sample.Duration = TimeSpan.FromTicks(frame.Duration);
             sample.KeyFrame = frame.KeyFrame;
             request.Sample = sample;
-            _lastDeliveredTimestamp = frame.Timestamp;
             _samplesDelivered++;
             if (_samplesDelivered == 1)
                 _log("已送出第一帧视频样本");
@@ -375,18 +344,16 @@ public sealed class H264Player : IDisposable
                 catch { }
             }
             _pending.Clear();
-            _firstPtsUs = -1;
-            _lastPtsUs = -1;
             _lastTimestamp = -1;
-            _lastDeliveredTimestamp = -1;
-            _ptsBaseTimestamp = 0;
-            _resyncPts = false;
+            _playStartedTicks = -1;
             _naturalWidth = 0;
             _naturalHeight = 0;
             _samplesDelivered = 0;
             _samplesEnqueued = 0;
+            _keyFramesEnqueued = 0;
             _lastStatsEnqueued = 0;
             _lastStatsDelivered = 0;
+            _lastStatsKeyFrames = 0;
             _lastStatsTick = 0;
         }
 
