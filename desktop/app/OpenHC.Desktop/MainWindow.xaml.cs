@@ -35,8 +35,6 @@ public sealed partial class MainWindow : Window
     private bool _systemBluetoothPaired;
     private int _autoPairStarted;
     private bool _skipFirewall;
-    private CancellationTokenSource? _demoCts;
-    private bool _demoRunning;
     private bool _fullScreen;
     private bool _carInfoSent;
     private bool _pointerMovePending;
@@ -155,8 +153,6 @@ public sealed partial class MainWindow : Window
 
     private async Task ConnectAsync()
     {
-        if (_demoRunning) StopDemo();
-
         var identityPath = _settings.IdentityPath;
         if (string.IsNullOrWhiteSpace(identityPath) || !File.Exists(identityPath))
         {
@@ -244,8 +240,6 @@ public sealed partial class MainWindow : Window
 
     private async Task ConnectWirelessAsync()
     {
-        if (_demoRunning) StopDemo();
-
         var identityPath = _settings.IdentityPath;
         if (string.IsNullOrWhiteSpace(identityPath) || !File.Exists(identityPath))
         {
@@ -1019,88 +1013,6 @@ public sealed partial class MainWindow : Window
         return 0;
     }
 
-    // ---------------------------------------------------------------- 演示模式
-
-    private async void DemoButton_Click(object sender, RoutedEventArgs e)
-    {
-        if (_host != null)
-        {
-            await ShowMessageAsync("正在连接手机", "请先断开手机连接，再播放演示视频。");
-            return;
-        }
-
-        if (_demoRunning)
-        {
-            StopDemo();
-            return;
-        }
-
-        await StartDemoAsync();
-    }
-
-    /// <summary>给命令行 --demo 用：窗口激活后自动开始演示。</summary>
-    internal void StartDemoForTest() => _ = StartDemoAsync();
-
-    private async Task StartDemoAsync()
-    {
-        if (_host != null || _demoRunning) return;
-
-        var path = Path.Combine(AppContext.BaseDirectory, "Assets", "demo.h264");
-        if (!File.Exists(path))
-        {
-            await ShowMessageAsync("缺少演示视频",
-                $"没有找到 {path}。\n\n构建时缺少 Assets/demo.h264，请按 desktop/README.md 生成或重新拉取仓库。");
-            return;
-        }
-
-        DisposePlayer();
-        _player = new H264Player(Player, DispatcherQueue, AppLog.Info);
-        _player.VideoSizeChanged += OnVideoSizeChanged;
-        _player.Failed += message => DispatcherQueue.TryEnqueue(() =>
-            SetStatus("演示解码失败", message, false));
-        _player.Configure(1280, 720, 30);
-
-        Player.Visibility = Visibility.Visible;
-        EmptyState.Visibility = Visibility.Collapsed;
-        Progress.IsActive = false;
-        PinText.Visibility = Visibility.Collapsed;
-        _demoRunning = true;
-        _demoCts = new CancellationTokenSource();
-        DemoButton.Content = "停止演示";
-        SetStatus("演示视频", "循环播放测试画面，不连手机；按「停止演示」结束。", false);
-        AppLog.Info("开始播放演示视频");
-
-        try
-        {
-            await DemoFeeder.PlayAsync(path, _player, 30, _demoCts.Token);
-        }
-        catch (OperationCanceledException)
-        {
-        }
-        catch (Exception ex)
-        {
-            AppLog.Error("演示失败", ex);
-            await ShowMessageAsync("演示失败", ex.Message);
-        }
-        finally
-        {
-            if (_demoRunning) StopDemo();
-        }
-    }
-
-    private void StopDemo()
-    {
-        _demoRunning = false;
-        try { _demoCts?.Cancel(); } catch { }
-        _demoCts?.Dispose();
-        _demoCts = null;
-        DemoButton.Content = "演示";
-        DisposePlayer();
-        EmptyState.Visibility = Visibility.Visible;
-        Player.Visibility = Visibility.Visible;
-        SetStatus("演示已停止", DefaultHint, false);
-    }
-
     // ---------------------------------------------------------------- 设置/全屏/日志
 
     private async void SettingsButton_Click(object sender, RoutedEventArgs e) => await ShowSettingsAsync();
@@ -1240,11 +1152,6 @@ public sealed partial class MainWindow : Window
 
     private void OnWindowClosed(object sender, WindowEventArgs args)
     {
-        _demoRunning = false;
-        try { _demoCts?.Cancel(); } catch { }
-        _demoCts?.Dispose();
-        _demoCts = null;
-
         DisposePlayer();
         var host = _host;
         _host = null;

@@ -38,21 +38,12 @@ public partial class App : Application
         _window = new MainWindow();
         _window.Activate();
 
-        // 开发/自测用：--demo 自动播放演示视频，--demo-seconds N 到时自动关窗。
-        if (commandLine.Contains("--demo"))
-        {
-            var window = (MainWindow)_window;
-            window.StartDemoForTest();
-            if (int.TryParse(GetArg(commandLine, "--demo-seconds"), out var seconds) && seconds > 0)
-                ScheduleClose(window, seconds);
-        }
-
-        // 开发/自测用：--wireless 直接开始无线配对（不弹防火墙 UAC），到点关窗。
+        // 开发/自测用：--wireless 直接开始无线配对（不弹防火墙 UAC）；--seconds N 到时自动关窗。
         if (commandLine.Contains("--wireless"))
         {
             var window = (MainWindow)_window;
             window.StartWirelessForTest();
-            if (int.TryParse(GetArg(commandLine, "--demo-seconds"), out var seconds) && seconds > 0)
+            if (int.TryParse(GetArg(commandLine, "--seconds"), out var seconds) && seconds > 0)
                 ScheduleClose(window, seconds);
         }
     }

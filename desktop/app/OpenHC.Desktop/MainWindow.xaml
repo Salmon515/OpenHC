@@ -39,8 +39,6 @@
                        TextTrimming="CharacterEllipsis" Opacity="0.85" />
 
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                <Button x:Name="DemoButton" Content="演示" Click="DemoButton_Click"
-                        ToolTipService.ToolTip="不连手机，循环播放一段测试视频，检查解码和显示" />
                 <Button x:Name="SettingsButton" Content="设置" Click="SettingsButton_Click" />
                 <Button x:Name="WirelessButton" Content="无线连接" Click="WirelessButton_Click"
                         ToolTipService.ToolTip="手机蓝牙 + 同一 WiFi；不需要关闭 USB 调试" />

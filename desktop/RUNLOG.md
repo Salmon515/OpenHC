@@ -70,7 +70,7 @@ HiCar_ConnectListenerManager: onBindResult result: -425918441, status: 7
 - 二维码生成和连接码显示；蓝牙 SDP 控制监听能被手机发现。
 - 手机 RFCOMM 连入后，电脑收到并处理了控制握手首包（`加密=True`）。上游在把应答交给平台写入后就发出这个本地事件。无线流程没有 USB carInfo 步骤。
 - 电脑能从 WinRT `StreamSocket.Information.RemoteAddress` 取到手机蓝牙地址，并据此发起系统配对。
-- 演示视频解码/渲染、WinUI 3 界面和自包含发布正常。
+- 视频硬解、WinUI 3 界面和自包含发布正常。
 
 ## 6. 当前假设（待验证）
 
