@@ -10,6 +10,7 @@ import io.github.gcbond.openhc.core.hisight.AccessUnitSink
 import io.github.gcbond.openhc.core.hisight.HiSightInput
 import io.github.gcbond.openhc.core.nearby.BleAdvertisement
 import io.github.gcbond.openhc.core.nearby.NearbySession
+import io.github.gcbond.openhc.core.nearby.PairingQrCode
 import io.github.gcbond.openhc.core.nearby.WifiMode
 import io.github.gcbond.openhc.core.session.AudioSettings
 import io.github.gcbond.openhc.core.session.WirelessTimeouts
@@ -346,8 +347,20 @@ class DesktopWirelessSession(
                     BleAdvertisement.SERVICE_DATA_UUID.toString(),
                     BleAdvertisement.payload(config.identity.host, discoverySequence.getAndIncrement() and 0xff),
                 )
+                // 二维码里的 devicename 是手机弹窗显示的车机名；桌面版用电脑名，身份/车型编号保持不变。
+                val qrCode = try {
+                    PairingQrCode.build(
+                        config.identity.host,
+                        config.bluetoothAddress,
+                        output.pinCode,
+                        supportsUsb = true,
+                        deviceName = config.displayName,
+                    )
+                } catch (e: RuntimeException) {
+                    output.qrCode
+                }
                 listener.onPinCode(output.pinCode)
-                listener.onWirelessPairingReady(output.qrCode, output.pinCode)
+                listener.onWirelessPairingReady(qrCode, output.pinCode)
             }
             is WirelessEvent.PhoneBluetoothConnected -> {
                 platform.stopBleDiscovery()

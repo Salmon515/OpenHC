@@ -138,4 +138,4 @@ desktop\dist-pair\OpenHC.Desktop.exe --wireless
 
 - 新构建目录 `dist-nav` 没有 Windows 防火墙程序规则；应用原来在显示二维码之后才加规则，手机第一次连 TCP 被挡，20 秒后报“手机没在时限内连上”。
 - 修复：正常模式先加防火墙规则，再开蓝牙监听/显示二维码；手机加入 WiFi 的等待从 20 秒放宽到 40 秒。15:40 首次连接直接成功。
-- 手机弹窗里的车机名称来自 RFCOMM SDP 服务名；桌面版改为电脑名（`Environment.MachineName`）。BLE 广播载荷本身不带名称。
+- 手机弹窗里的车机名称主要来自二维码的 `devicename`；桌面版用电脑名重建二维码（`Environment.MachineName`，空格等换成 `_`），同时把 RFCOMM SDP 服务名也改成电脑名。BLE 广播载荷本身不带名称。
