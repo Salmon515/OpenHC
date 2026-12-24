@@ -25,6 +25,7 @@ public sealed partial class MainWindow : Window
     private readonly StringBuilder _uiLog = new();
     private readonly Dictionary<uint, PointerState> _pointers = new();
     private readonly SemaphoreSlim _dialogGate = new(1, 1);
+    private readonly DispatcherTimer _pointerMoveTimer;
 
     private ISessionHost? _host;
     private H264Player? _player;
@@ -38,6 +39,7 @@ public sealed partial class MainWindow : Window
     private bool _demoRunning;
     private bool _fullScreen;
     private bool _carInfoSent;
+    private bool _pointerMovePending;
     private int _nextPointerId = 1;
     private int _videoWidth;
     private int _videoHeight;
@@ -47,6 +49,8 @@ public sealed partial class MainWindow : Window
     {
         InitializeComponent();
         _settings = AppSettings.Load();
+        _pointerMoveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(8) };
+        _pointerMoveTimer.Tick += (_, _) => FlushPointerMove();
 
         AppLog.Init();
         AppLog.LogLine += line => DispatcherQueue.TryEnqueue(() => AppendLog(line));
@@ -930,6 +934,7 @@ public sealed partial class MainWindow : Window
         if (_pointers.ContainsKey(e.Pointer.PointerId)) return;
         var id = AllocatePointerId();
         if (id <= 0) return;
+        FlushPointerMove();
 
         var state = new PointerState
         {
@@ -953,17 +958,33 @@ public sealed partial class MainWindow : Window
         state.X = (float)point.Position.X;
         state.Y = (float)point.Position.Y;
 
+        if (!_pointerMovePending)
+        {
+            _pointerMovePending = true;
+            _pointerMoveTimer.Start();
+        }
+        e.Handled = true;
+    }
+
+    private void FlushPointerMove()
+    {
+        if (!_pointerMovePending) return;
+        _pointerMoveTimer.Stop();
+        _pointerMovePending = false;
+        var host = _host;
+        if (host == null || _pointers.Count == 0) return;
+
         var states = _pointers.Values.ToArray();
         var ids = states.Select(s => s.Id).ToArray();
         var xs = states.Select(s => s.X).ToArray();
         var ys = states.Select(s => s.Y).ToArray();
         host.PointerMove(ids, xs, ys);
-        e.Handled = true;
     }
 
     private void TouchLayer_PointerReleased(object sender, PointerRoutedEventArgs e)
     {
         var host = _host;
+        FlushPointerMove();
         if (!_pointers.Remove(e.Pointer.PointerId, out var state)) return;
 
         var point = e.GetCurrentPoint(TouchLayer);
@@ -980,6 +1001,8 @@ public sealed partial class MainWindow : Window
 
     private void CancelPointers()
     {
+        _pointerMoveTimer.Stop();
+        _pointerMovePending = false;
         if (_pointers.Count == 0) return;
         _pointers.Clear();
         _host?.PointerCancel();
