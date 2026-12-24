@@ -9,6 +9,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
 using OpenHC.Core;
 using OpenHC.Desktop.Admin;
 using OpenHC.Desktop.Audio;
@@ -99,6 +100,20 @@ public sealed partial class MainWindow : Window
         catch (Exception e)
         {
             AppLog.Warn("启用沉浸式标题栏失败：" + e.Message);
+        }
+
+        try
+        {
+            var iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "openhc.ico");
+            if (File.Exists(iconPath)) AppWindow.SetIcon(iconPath);
+
+            var pngPath = Path.Combine(AppContext.BaseDirectory, "Assets", "openhc.png");
+            if (File.Exists(pngPath))
+                TitleBarIcon.Source = new BitmapImage(new Uri("file:///" + pngPath.Replace('\\', '/')));
+        }
+        catch (Exception e)
+        {
+            AppLog.Warn("设置应用图标失败：" + e.Message);
         }
 
         try

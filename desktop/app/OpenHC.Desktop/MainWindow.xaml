@@ -21,6 +21,7 @@
         <!-- 自绘标题栏（沉浸式）。系统的最小化/最大化/关闭按钮仍然由 Windows 画在右上角。 -->
         <Grid x:Name="TitleBarDragRegion" Grid.Row="0" Height="40" Padding="14,0" Background="Transparent">
             <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                <Image x:Name="TitleBarIcon" Width="20" Height="20" VerticalAlignment="Center" />
                 <TextBlock Text="OpenHC" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
                 <Border Background="{ThemeResource AccentFillColorDefaultBrush}" CornerRadius="4" Padding="6,1" VerticalAlignment="Center">
                     <TextBlock Text="电脑版" FontSize="10" Foreground="White" />
