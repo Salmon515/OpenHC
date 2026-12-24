@@ -2,7 +2,7 @@
 ; Build with desktop\installer\build-installer.ps1; the app must be published to ..\dist first.
 
 #ifndef AppVersion
-  #define AppVersion "0.1.1"
+  #define AppVersion "0.1.2"
 #endif
 
 #define AppName "OpenHC"
@@ -41,7 +41,7 @@ InfoBeforeFile=install-notes.txt
 CloseApplications=yes
 RestartApplications=no
 UsePreviousAppDir=yes
-VersionInfoVersion=0.1.1.0
+VersionInfoVersion=0.1.2.0
 VersionInfoProductVersion={#AppVersion}
 VersionInfoCompany={#AppPublisher}
 VersionInfoDescription={#AppName} installer

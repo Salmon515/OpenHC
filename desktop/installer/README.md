@@ -27,8 +27,8 @@ powershell -ExecutionPolicy Bypass -File desktop\installer\build-installer.ps1 -
 产物：
 
 ```text
-desktop\installer\output\OpenHC-Setup-0.1.1-x64.exe
-desktop\installer\output\OpenHC-Setup-0.1.1-x64.exe.sha256
+desktop\installer\output\OpenHC-Setup-0.1.2-x64.exe
+desktop\installer\output\OpenHC-Setup-0.1.2-x64.exe.sha256
 ```
 
 版本号可以覆盖：`-Version 0.2.0`。
@@ -41,7 +41,7 @@ desktop\installer\output\OpenHC-Setup-0.1.1-x64.exe.sha256
 - 不打包 `openhc-identity.json`、`trust.bin`、日志和 PDB；身份文件由用户自己放到程序目录或
   `%LOCALAPPDATA%\OpenHC`。
 - 卸载只删除程序目录，不删除 `%LOCALAPPDATA%\OpenHC` 下的设置、信任库和日志。
-- 静默安装：`OpenHC-Setup-0.1.1-x64.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART`；
+- 静默安装：`OpenHC-Setup-0.1.2-x64.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART`；
   指定目录加 `/DIR="..."`。静默安装不会自动启动应用。
 - 安装包 SHA-256 写在同名 `.sha256` 文件里，可用于分发校验。
 
