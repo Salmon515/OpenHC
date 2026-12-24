@@ -965,6 +965,15 @@ public sealed partial class MainWindow : Window
         _videoHeight = 0;
     }
 
+    private void DisposePlayerDeferred()
+    {
+        var player = _player;
+        _player = null;
+        _videoWidth = 0;
+        _videoHeight = 0;
+        player?.DisposeDeferred();
+    }
+
     // ---------------------------------------------------------------- 触摸/鼠标
 
     private sealed class PointerState
@@ -980,6 +989,20 @@ public sealed partial class MainWindow : Window
         var audio = _audioPlayer;
         _audioPlayer = null;
         try { audio?.Dispose(); } catch (Exception e) { AppLog.Warn("关闭音频时出错：" + e.Message); }
+    }
+
+    private void DisposeAudioDeferred()
+    {
+        var mic = _micCapture;
+        _micCapture = null;
+        var audio = _audioPlayer;
+        _audioPlayer = null;
+        if (mic == null && audio == null) return;
+        _ = Task.Run(() =>
+        {
+            try { mic?.Dispose(); } catch (Exception e) { AppLog.Warn("关闭麦克风时出错：" + e.Message); }
+            try { audio?.Dispose(); } catch (Exception e) { AppLog.Warn("关闭音频时出错：" + e.Message); }
+        });
     }
 
     private void DisposeMic()
@@ -1266,8 +1289,9 @@ public sealed partial class MainWindow : Window
     private void OnWindowClosed(object sender, WindowEventArgs args)
     {
         DisposeTray();
-        DisposePlayer();
-        DisposeAudio();
+        // 媒体/音频的 Dispose 可能等设备/解码器，放到后台后再退出，避免关窗时界面卡住。
+        DisposePlayerDeferred();
+        DisposeAudioDeferred();
         var host = _host;
         _host = null;
         var platform = _wirelessPlatform;
@@ -1287,9 +1311,12 @@ public sealed partial class MainWindow : Window
             {
             }
         }
-        else
+        else if (platform != null)
         {
-            try { platform?.Dispose(); } catch { }
+            _ = Task.Run(() =>
+            {
+                try { platform.Dispose(); } catch { }
+            });
         }
         AppLog.Info("窗口已关闭");
     }

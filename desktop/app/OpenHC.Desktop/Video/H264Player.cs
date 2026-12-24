@@ -329,7 +329,7 @@ public sealed class H264Player : IDisposable
         _dispatcher.TryEnqueue(() => VideoSizeChanged?.Invoke(width, height));
     }
 
-    private void DisposePipeline()
+    private MediaPlayer? DisposePipeline(bool disposePlayer = true, bool pausePlayer = true)
     {
         _sizeTimer?.Stop();
         _sizeTimer = null;
@@ -362,19 +362,27 @@ public sealed class H264Player : IDisposable
         }
 
         try { _element.SetMediaPlayer(null); } catch { }
-        if (_player != null)
+        var player = _player;
+        _player = null;
+        if (player != null)
         {
-            try { _player.MediaOpened -= OnMediaOpened; } catch { }
-            try { _player.MediaFailed -= OnMediaFailed; } catch { }
-            try { _player.Pause(); } catch { }
-            try { _player.Dispose(); } catch { }
-            _player = null;
+            try { player.MediaOpened -= OnMediaOpened; } catch { }
+            try { player.MediaFailed -= OnMediaFailed; } catch { }
+            if (pausePlayer)
+            {
+                try { player.Pause(); } catch { }
+            }
+            if (disposePlayer)
+            {
+                try { player.Dispose(); } catch { }
+            }
         }
         if (_source != null)
         {
             try { _source.SampleRequested -= OnSampleRequested; } catch { }
             _source = null;
         }
+        return disposePlayer ? null : player;
     }
 
     public void Dispose()
@@ -382,6 +390,22 @@ public sealed class H264Player : IDisposable
         if (_disposed) return;
         _disposed = true;
         DisposePipeline();
+    }
+
+    /// <summary>
+    /// 关窗口时用：拆管线和解除 MediaPlayerElement 的绑定留在 UI 线程，
+    /// 耗时的 MediaPlayer.Dispose 放到后台，避免窗口关闭前卡住。
+    /// </summary>
+    public void DisposeDeferred()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        var player = DisposePipeline(disposePlayer: false, pausePlayer: false);
+        if (player == null) return;
+        _ = Task.Run(() =>
+        {
+            try { player.Dispose(); } catch { }
+        });
     }
 
     private readonly record struct Frame(byte[] Data, bool KeyFrame);

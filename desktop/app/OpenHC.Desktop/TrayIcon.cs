@@ -12,6 +12,7 @@ internal sealed class TrayIcon : IDisposable
     private const int WM_NULL = 0x0000;
     private const int WM_LBUTTONUP = 0x0202;
     private const int WM_RBUTTONUP = 0x0205;
+    private const int WM_CONTEXTMENU = 0x007B;
     private const int NIM_ADD = 0;
     private const int NIM_DELETE = 2;
     private const int NIF_MESSAGE = 0x1;
@@ -133,6 +134,7 @@ internal sealed class TrayIcon : IDisposable
     private readonly Action<string>? _log;
     private NOTIFYICONDATA _data;
     private bool _added;
+    private long _lastMenuTick;
 
     public TrayIcon(string iconPath, string tooltip, Action show, Action exit, Action<string>? log = null)
     {
@@ -184,6 +186,13 @@ internal sealed class TrayIcon : IDisposable
 
     private IntPtr WndProc(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam)
     {
+        // 不同 Windows 版本/通知图标版本下，右键可能送 WM_RBUTTONUP，也可能送
+        // WM_CONTEXTMENU。两种都接，避免只能左键恢复、右键没反应。
+        if (msg == WM_CONTEXTMENU)
+        {
+            ShowMenu();
+            return IntPtr.Zero;
+        }
         if (msg == WM_TRAY)
         {
             var mouse = (int)(lParam.ToInt64() & 0xFFFF);
@@ -192,7 +201,7 @@ internal sealed class TrayIcon : IDisposable
                 _show();
                 return IntPtr.Zero;
             }
-            if (mouse == WM_RBUTTONUP)
+            if (mouse == WM_RBUTTONUP || mouse == WM_CONTEXTMENU)
             {
                 ShowMenu();
                 return IntPtr.Zero;
@@ -203,13 +212,27 @@ internal sealed class TrayIcon : IDisposable
 
     private void ShowMenu()
     {
+        // 同一次右键偶尔会同时收到两条消息，300ms 内只弹一次。
+        var now = Environment.TickCount64;
+        if (now - _lastMenuTick < 300) return;
+        _lastMenuTick = now;
+
         var menu = CreatePopupMenu();
-        if (menu == IntPtr.Zero) return;
+        if (menu == IntPtr.Zero)
+        {
+            _log?.Invoke("托盘菜单创建失败：" + Marshal.GetLastWin32Error());
+            return;
+        }
         try
         {
-            AppendMenu(menu, MF_STRING, (UIntPtr)ID_SHOW, "显示主窗口");
-            AppendMenu(menu, MF_STRING, (UIntPtr)ID_EXIT, "退出");
+            if (!AppendMenu(menu, MF_STRING, (UIntPtr)ID_SHOW, "显示主窗口") ||
+                !AppendMenu(menu, MF_STRING, (UIntPtr)ID_EXIT, "退出"))
+            {
+                _log?.Invoke("托盘菜单添加项目失败：" + Marshal.GetLastWin32Error());
+                return;
+            }
             GetCursorPos(out var point);
+            // 托盘菜单必须先让宿主窗口到前台，否则点菜单外面时菜单不会消失。
             SetForegroundWindow(_hwnd);
             var command = TrackPopupMenu(menu, TPM_RIGHTBUTTON | TPM_RETURNCMD, point.X, point.Y, 0, _hwnd, IntPtr.Zero);
             PostMessage(_hwnd, WM_NULL, IntPtr.Zero, IntPtr.Zero);

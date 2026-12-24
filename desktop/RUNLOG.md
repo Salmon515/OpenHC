@@ -159,3 +159,11 @@ desktop\dist-pair\OpenHC.Desktop.exe --wireless
 - 现象：卸载时应用可能还在托盘里，`OpenHC.Desktop.exe`/DLL 被占用，卸载残留文件，再次安装失败。
 - 修复：安装、升级、卸载前用 `taskkill /IM OpenHC.Desktop.exe /F` 结束所有实例（包括最小化到托盘的），再删除文件。
 - 重新验证：安装 → 启动 → 关窗口进托盘 → 卸载（目录清空、进程结束）→ 同一目录覆盖安装成功。
+
+### 托盘右键与关窗卡顿（18:55 前后）
+
+- 现象：托盘左键能恢复窗口，右键不弹菜单；关闭窗口（不最小化到托盘）时界面会卡住一会儿才退出。
+- 托盘：Windows 11 的右键可能以 `WM_CONTEXTMENU` 回调而不是 `WM_RBUTTONUP`；托盘窗口同时处理两种消息，并加 300ms 去重，防止两条消息各弹一次。
+- 用 `PostMessage` 分别模拟 `WM_CONTEXTMENU` 和 `WM_RBUTTONUP`，两次都出现了 `#32768` 菜单窗口；用键盘选中「退出」后进程正常结束。
+- 关窗：窗口关闭时只做 UI 解绑和事件解绑，`MediaPlayer`、`WaveOutEvent`、`WaveInEvent` 的释放转到后台，平台对象清理也放到后台，避免 UI 线程等解码器/声卡。
+- 关闭到托盘为关闭状态、没有投屏会话时，实测从发 `WM_CLOSE` 到进程退出约 200ms；有投屏时的关窗还需真机复测。
