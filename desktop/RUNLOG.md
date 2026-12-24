@@ -133,3 +133,9 @@ desktop\dist-pair\OpenHC.Desktop.exe --wireless
 
 - 无线会话向手机声明 PCM 扬声器（TCP、单总线），手机实际发 PCM；电脑用 NAudio 播放，声音正常。
 - 手机的多模态输入不认 Android 键码（hilog 报 `Unknown key code`）。改用 OpenHarmony 键码后，只有返回键（2）正常，主页/多任务/音量键不生效，所以界面只保留返回键。
+
+### 首次连接超时与设备名（15:40）
+
+- 新构建目录 `dist-nav` 没有 Windows 防火墙程序规则；应用原来在显示二维码之后才加规则，手机第一次连 TCP 被挡，20 秒后报“手机没在时限内连上”。
+- 修复：正常模式先加防火墙规则，再开蓝牙监听/显示二维码；手机加入 WiFi 的等待从 20 秒放宽到 40 秒。15:40 首次连接直接成功。
+- 手机弹窗里的车机名称来自 RFCOMM SDP 服务名；桌面版改为电脑名（`Environment.MachineName`）。BLE 广播载荷本身不带名称。

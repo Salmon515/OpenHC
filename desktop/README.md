@@ -147,6 +147,8 @@ powershell -ExecutionPolicy Bypass -File desktop\build.ps1
 - 蓝牙握手后断开：先看日志有没有打开认证子通道。手机日志里的 `device is not online` 和 `status: 7` 要结合绑定结果和后续事件判断。
 - 认证已通过但 WiFi 连不上：确认手机和电脑在同一 WiFi 网段、路由器没开 AP 隔离；
   `--diagnose`（或「诊断」）会列出电脑当前 WiFi 的 SSID/BSSID/信道/IP；日志里会显示 WiFi 协商和手机连入。
+- 第一次连接卡在「等待手机连入」后超时：Windows 防火墙规则按 exe 路径生效，换了构建目录要重新允许一次；
+  正常模式会在显示二维码前请求 UAC。取消过授权的话，点「无线连接」重试并允许。
 - 手机在 2.4 GHz 网络就把设置里的频段改成 2.4；5 GHz 网络保持 5。
 - 电脑端没有开热点：这里用的是现有 WiFi；开热点、自动回连还没做。
 
