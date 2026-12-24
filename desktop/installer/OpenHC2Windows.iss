@@ -2,7 +2,7 @@
 ; Build with desktop\installer\build-installer.ps1; the app must be published to ..\dist first.
 
 #ifndef AppVersion
-  #define AppVersion "0.1.0"
+  #define AppVersion "0.1.1"
 #endif
 
 #define AppName "OpenHC"
@@ -41,7 +41,7 @@ InfoBeforeFile=install-notes.txt
 CloseApplications=yes
 RestartApplications=no
 UsePreviousAppDir=yes
-VersionInfoVersion=0.1.0.0
+VersionInfoVersion=0.1.1.0
 VersionInfoProductVersion={#AppVersion}
 VersionInfoCompany={#AppPublisher}
 VersionInfoDescription={#AppName} installer
@@ -63,3 +63,27 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; WorkingDir: "{app
 
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "Launch {#AppName}"; Flags: nowait postinstall skipifsilent
+
+[Code]
+{ 安装/升级/卸载前结束正在运行的 OpenHC（包括最小化到托盘的实例），
+  否则 exe/DLL 被占用，卸载会残留文件、再次安装会失败。 }
+procedure StopOpenHC();
+var
+  ResultCode: Integer;
+begin
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/IM OpenHC.Desktop.exe /F', '',
+    SW_HIDE, ewWaitUntilTerminated, ResultCode);
+end;
+
+function InitializeSetup(): Boolean;
+begin
+  StopOpenHC();
+  Result := True;
+end;
+
+function InitializeUninstall(): Boolean;
+begin
+  StopOpenHC();
+  Result := True;
+end;
+

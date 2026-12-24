@@ -4,7 +4,7 @@
 协议、认证、投屏协商和输入封包复用仓库里纯 Kotlin 的 `core:*`，界面和 Windows 平台层用 **C# + WinUI 3**。
 
 > **状态：实验性。** 已接入有线 USB、无线发现与扫码、同一 WiFi 投屏和鼠标回控。已在一台 Windows 11 电脑和一部华为鸿蒙手机上跑通无线投屏。有线仍待完整真机验证，见 [运行记录](RUNLOG.md)。
-> 电脑端音频已接入（PCM，实验）；麦克风仍未接入。和安卓版一样，需要你自己的 `openhc-identity.json`。
+> 电脑端音频和麦克风已接入（PCM，实验）。和安卓版一样，需要你自己的 `openhc-identity.json`。
 
 ## 它是怎么工作的
 
@@ -37,7 +37,7 @@
 - 投屏显示、鼠标单指操作（点击、拖动）、全屏（F11 / Esc）。
 - 电脑端播放手机声音（PCM，实验）；底部状态栏提供手机返回键。
 - 沉浸式标题栏 + Mica 背景（Windows 11；Windows 10 自动退回普通背景）。
-- 日志面板、USB/WiFi 诊断。
+- 设置页内置日志和 USB/WiFi 诊断。
 - 设置二级页面（分辨率自定义、日志、诊断、关于；修改后返回自动保存）；开机自启、关闭到托盘、启动自动全屏、自动连接上次成功方式。
 - 电脑麦克风（实验，16 kHz 单声道 PCM，设置里开关）。
 - 自动发送 carInfo、发现 UsbNcm 网卡、配置静态 IP、添加防火墙规则（一次 UAC 授权）。
@@ -87,7 +87,7 @@ powershell -ExecutionPolicy Bypass -File desktop\build.ps1
 powershell -ExecutionPolicy Bypass -File desktop\installer\build-installer.ps1
 ```
 
-产物在 `desktop\installer\output\`：`OpenHC-Setup-0.1.0-x64.exe` 和 `.sha256`。
+产物在 `desktop\installer\output\`：`OpenHC-Setup-0.1.1-x64.exe` 和 `.sha256`。
 用户级安装到 `%LOCALAPPDATA%\Programs\OpenHC`，创建开始菜单项和可选的桌面快捷方式；
 支持 `/VERYSILENT` 静默安装，卸载不删除 `%LOCALAPPDATA%\OpenHC`。详见
 [installer/README.md](installer/README.md)。
@@ -127,7 +127,7 @@ powershell -ExecutionPolicy Bypass -File desktop\installer\build-installer.ps1
 ### 3. 连接
 
 1. 启动 `OpenHC.Desktop.exe`。第一次没有身份文件时，点「设置」选择。
-2. 点「连接手机」。程序会先开控制监听，然后弹出 UAC：允许后，它会向手机发 carInfo、等 Windows
+2. 点「有线连接」。程序会先开控制监听，然后弹出 UAC：允许后，它会向手机发 carInfo、等 Windows
    出现 UsbNcm 网卡、把网卡配成 `192.168.66.150/24`、添加防火墙规则。
 3. 手机上如果弹出「连接」确认，点连接。首次配对时电脑会显示 6 位连接码，在手机上输入。
 4. 画面出现后就可以用鼠标点按/拖动。F11 全屏，Esc 退出全屏。
@@ -173,7 +173,7 @@ powershell -ExecutionPolicy Bypass -File desktop\installer\build-installer.ps1
 
 - 手机是否在「传输文件」模式、USB 调试是否关闭。
 - Zadig 是否只给手机接口装了 WinUSB；装完是否拔插过。
-- 点应用右下角「诊断」，把结果和 README 的排查提示对照。诊断会列出 libusb 能看到的华为设备、
+- 在「设置」页底部点「诊断」，把结果和 README 的排查提示对照。诊断会列出 libusb 能看到的华为设备、
   网络适配器和 `UsbNcm` 驱动包是否存在。
 
 **「carInfo 已发送，但 30 秒内没看到 USB 网卡」**
@@ -187,7 +187,7 @@ powershell -ExecutionPolicy Bypass -File desktop\installer\build-installer.ps1
 
 - 确认 Windows 网卡已经是 `192.168.66.150/24`（设置里改了车机 IP 的话以设置为准）。
 - 防火墙：管理员任务会添加名为 `OpenHC Desktop` 的入站规则；第三方安全软件可能另外拦截。
-- 应用右下角「日志」里会有控制监听端口、手机地址、各阶段诊断。
+- 「设置」页的「日志」里会有控制监听端口、手机地址、各阶段诊断。
 
 **视频黑屏 / 解码失败**
 
@@ -203,7 +203,7 @@ powershell -ExecutionPolicy Bypass -File desktop\installer\build-installer.ps1
 ## 诊断与日志
 
 - 应用内「日志」面板；文件在 `%LOCALAPPDATA%\OpenHC\logs\openhc-*.log`。
-- 右下角「诊断」；或运行 `OpenHC.Desktop.exe --diagnose`，结果写到
+- 「设置」页底部的「诊断」；或运行 `OpenHC.Desktop.exe --diagnose`，结果写到
   `%LOCALAPPDATA%\OpenHC\logs\diagnostics.txt`。
 - 管理员任务的日志在 `%LOCALAPPDATA%\OpenHC\logs\admin-*.log`。
 

@@ -19,7 +19,7 @@
 - **设置二级页面**：分辨率可选预设或自定义，修改后返回自动保存；内置日志、诊断和关于（版本号、开源仓库地址）。
 - **启动选项**：开机自启、关闭窗口最小化到托盘、启动自动全屏，以及按上次成功连接方式自动连接。
 - **免码回连**：首次配对显示 6 位连接码，之后走信任库（Windows DPAPI 加密）。
-- **界面**：沉浸式标题栏、Mica 背景、日志面板、USB/WiFi 诊断。
+- **界面**：沉浸式标题栏、Mica 背景；日志和 USB/WiFi 诊断在设置页。
 - **有线 USB**：carInfo + Windows `UsbNcm.sys` + 静态 IP + 防火墙（实验，待完整验证）。
 
 ## 它是怎么工作的
@@ -89,7 +89,7 @@ powershell -ExecutionPolicy Bypass -File desktop\build.ps1
 powershell -ExecutionPolicy Bypass -File desktop\installer\build-installer.ps1
 ```
 
-产物在 `desktop\installer\output\`：`OpenHC-Setup-0.1.0-x64.exe` 和 `.sha256`。
+产物在 `desktop\installer\output\`：`OpenHC-Setup-0.1.1-x64.exe` 和 `.sha256`。
 用户级安装到 `%LOCALAPPDATA%\Programs\OpenHC`，不要求管理员权限；创建开始菜单项和可选的桌面快捷方式；
 卸载不删除 `%LOCALAPPDATA%\OpenHC` 里的设置和信任库。安装包不包含 `openhc-identity.json`。
 详见 [desktop/installer/README.md](desktop/installer/README.md)。
@@ -118,14 +118,14 @@ powershell -ExecutionPolicy Bypass -File desktop\installer\build-installer.ps1
 
 1. 手机用数据线连电脑，选择「传输文件」，**关闭 USB 调试**。
 2. 按 [desktop/README.md](desktop/README.md) 用 Zadig 只给手机的 USB **接口**装 WinUSB（只做一次）。
-3. 点「连接手机」，允许 UAC；手机出现「连接」确认时点连接，首次输入连接码。
+3. 点「有线连接」，允许 UAC；手机出现「连接」确认时点连接，首次输入连接码。
 
 ## 底栏与声音
 
-- 底栏从左到右：**车型信息 · 返回键 · 诊断/日志/全屏**。
+- 底栏从左到右：**状态/车型 · 返回键 · 断开/全屏**；日志、诊断和设置在标题栏的齿轮里。
 - 返回键发送手机返回键；主页/多任务/音量键在当前手机不生效，所以只保留了返回键。
 - 声音默认开启，在「设置」里可以关；当前只支持手机发来的 PCM（声明 PCM 扬声器）。
-  电脑端麦克风还未接入。
+  电脑麦克风可在设置里打开（实验，16 kHz 单声道 PCM）。
 
 ## 排查
 
