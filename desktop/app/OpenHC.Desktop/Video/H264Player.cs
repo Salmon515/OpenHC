@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -22,7 +21,6 @@ public sealed class H264Player : IDisposable
     private readonly DispatcherQueue _dispatcher;
     private readonly Action<string> _log;
     private readonly object _gate = new();
-    private readonly Stopwatch _clock = new();
 
     private readonly Queue<Frame> _queue = new();
     private readonly List<PendingRequest> _pending = new();
@@ -36,7 +34,6 @@ public sealed class H264Player : IDisposable
     private int _configuredWidth;
     private int _configuredHeight;
     private long _durationTicks;
-    private long _playStartedTicks = -1;
     private long _lastTimestamp = -1;
     private int _naturalWidth;
     private int _naturalHeight;
@@ -90,7 +87,6 @@ public sealed class H264Player : IDisposable
         _configuredHeight = height;
         _fps = fps is > 0 and <= 240 ? fps : 30;
         _durationTicks = Math.Max(1, TimeSpan.TicksPerSecond / _fps);
-        _clock.Restart();
 
         try
         {
@@ -120,7 +116,6 @@ public sealed class H264Player : IDisposable
             _player.MediaFailed += OnMediaFailed;
             _player.Source = MediaSource.CreateFromMediaStreamSource(_source);
             _element.SetMediaPlayer(_player);
-            _playStartedTicks = _clock.Elapsed.Ticks;
             _player.Play();
 
             _sizeTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
@@ -147,23 +142,34 @@ public sealed class H264Player : IDisposable
 
         lock (_gate)
         {
-            var timestamp = NextTimestamp();
-            _queue.Enqueue(new Frame(data, timestamp, _durationTicks, keyFrame));
+            _queue.Enqueue(new Frame(data, keyFrame));
             _samplesEnqueued++;
             if (keyFrame) _keyFramesEnqueued++;
-            // 实时投屏最多留约 1 秒；再多就丢到最近关键帧。
-            if (_queue.Count > Math.Max(30, _fps)) DropBeforeNewestKeyFrame();
+            // 实时投屏最多留约 2 秒；再多就丢到最近关键帧。
+            if (_queue.Count > Math.Max(90, _fps * 2)) DropBeforeNewestKeyFrame();
             PumpLocked();
         }
     }
 
     /// <summary>
-    /// 用“到达时间”排时间轴，手机 PTS 不参与。实时投屏里按 PTS 排时，只要有一点点积压，
-    /// 播放器就会把积压当成未来时间等着，表现就是画面两秒才动一次（正好是一个 GOP）。
+    /// 样本时间戳直接对齐播放器当前播放位置（再加一点提前量），不跟手机 PTS、也不跟电脑墙钟。
+    /// 手机暂停/恢复后播放器的时钟会停一下；按墙钟排会让新帧跑到“未来”，播放器就一直缓冲。
     /// </summary>
-    private long NextTimestamp()
+    private long DeliveryTimestamp()
     {
-        var timestamp = _playStartedTicks < 0 ? 0 : Math.Max(0, _clock.Elapsed.Ticks - _playStartedTicks);
+        long positionTicks;
+        try
+        {
+            positionTicks = _player?.PlaybackSession.Position.Ticks ?? -1;
+        }
+        catch
+        {
+            positionTicks = -1;
+        }
+
+        var timestamp = positionTicks >= 0
+            ? positionTicks + TimeSpan.TicksPerMillisecond * 40
+            : _lastTimestamp + _durationTicks;
         if (timestamp <= _lastTimestamp) timestamp = _lastTimestamp + 1;
         _lastTimestamp = timestamp;
         return timestamp;
@@ -180,11 +186,10 @@ public sealed class H264Player : IDisposable
             return;
         }
 
-        // 只保留最新关键帧，其余丢掉；新帧继续按到达时间排，不再等旧 PTS 时间轴。
-        var timestamp = NextTimestamp();
+        // 只保留最新关键帧，其余丢掉；时间戳在交给播放器时按播放位置算。
         _queue.Clear();
-        _queue.Enqueue(frames[lastKey] with { Timestamp = timestamp });
-        _log($"视频积压，丢到最近关键帧（保留 1 帧）");
+        _queue.Enqueue(frames[lastKey]);
+        _log("视频积压，丢到最近关键帧（保留 1 帧）");
     }
 
     private void LogStats()
@@ -276,8 +281,8 @@ public sealed class H264Player : IDisposable
         try
         {
             var buffer = CryptographicBuffer.CreateFromByteArray(frame.Data);
-            var sample = MediaStreamSample.CreateFromBuffer(buffer, TimeSpan.FromTicks(frame.Timestamp));
-            sample.Duration = TimeSpan.FromTicks(frame.Duration);
+            var sample = MediaStreamSample.CreateFromBuffer(buffer, TimeSpan.FromTicks(DeliveryTimestamp()));
+            sample.Duration = TimeSpan.FromTicks(_durationTicks);
             sample.KeyFrame = frame.KeyFrame;
             request.Sample = sample;
             _samplesDelivered++;
@@ -345,7 +350,6 @@ public sealed class H264Player : IDisposable
             }
             _pending.Clear();
             _lastTimestamp = -1;
-            _playStartedTicks = -1;
             _naturalWidth = 0;
             _naturalHeight = 0;
             _samplesDelivered = 0;
@@ -380,7 +384,7 @@ public sealed class H264Player : IDisposable
         DisposePipeline();
     }
 
-    private readonly record struct Frame(byte[] Data, long Timestamp, long Duration, bool KeyFrame);
+    private readonly record struct Frame(byte[] Data, bool KeyFrame);
 
     private readonly record struct PendingRequest(
         MediaStreamSourceSampleRequest Request,
