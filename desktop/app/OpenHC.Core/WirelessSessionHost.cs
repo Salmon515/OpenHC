@@ -57,7 +57,8 @@ public sealed class WirelessSessionHost : ISessionHost, DesktopWirelessListener,
             options.Touch,
             options.KeyInput,
             options.MediaKeyInput,
-            options.Audio);
+            options.Audio,
+            Environment.MachineName);
         _session = new DesktopWirelessSession(_config, this, this, this);
 
         platform.Log += message => Emit(Log, message);

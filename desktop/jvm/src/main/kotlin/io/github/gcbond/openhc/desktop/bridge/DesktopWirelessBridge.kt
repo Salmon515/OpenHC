@@ -12,6 +12,7 @@ import io.github.gcbond.openhc.core.nearby.BleAdvertisement
 import io.github.gcbond.openhc.core.nearby.NearbySession
 import io.github.gcbond.openhc.core.nearby.WifiMode
 import io.github.gcbond.openhc.core.session.AudioSettings
+import io.github.gcbond.openhc.core.session.WirelessTimeouts
 import io.github.gcbond.openhc.core.session.DisplaySettings
 import io.github.gcbond.openhc.core.session.SessionEvent
 import io.github.gcbond.openhc.core.session.SessionOutput
@@ -89,6 +90,7 @@ class DesktopWirelessConfig(
     keyInput: Boolean,
     mediaKeyInput: Boolean,
     audioEnabled: Boolean = false,
+    displayName: String = "OpenHC",
 ) {
     val identity: IdentityAssets = IdentityAssets.parse(identityJson)
     val bluetoothAddress: String = bluetoothAddress
@@ -103,6 +105,7 @@ class DesktopWirelessConfig(
     val keyInput: Boolean = keyInput
     val mediaKeyInput: Boolean = mediaKeyInput
     val audioEnabled: Boolean = audioEnabled
+    val displayName: String = displayName
 
     init {
         require(BluetoothPattern.matches(bluetoothAddress)) { "蓝牙地址必须是 AA:BB:CC:DD:EE:FF" }
@@ -191,6 +194,7 @@ class DesktopWirelessSession(
         } else {
             null
         },
+        timeouts = WirelessTimeouts(phoneJoinMillis = 40_000),
     )
 
     private val wirelessSession = WirelessReceiverSession(
@@ -327,7 +331,7 @@ class DesktopWirelessSession(
         when (output) {
             is WirelessOutput.Common -> Unit
             is WirelessAction.ListenRfcomm -> platform.listenRfcomm(
-                output.id, output.uuid.toString(), output.acceptId, output.needChannelNumber, "OpenHC",
+                output.id, output.uuid.toString(), output.acceptId, output.needChannelNumber, config.displayName,
             )
             is WirelessAction.ConnectRfcomm -> platform.connectRfcomm(
                 output.id, output.address, output.uuid.toString(), output.rfcommChannel ?: 0,

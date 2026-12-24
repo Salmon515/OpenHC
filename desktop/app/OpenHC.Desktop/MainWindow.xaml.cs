@@ -333,6 +333,13 @@ public sealed partial class MainWindow : Window
         ResetForConnect(0, wireless: true);
         AppLog.Info($"无线连接：电脑蓝牙 {bluetooth}，WiFi={(string.IsNullOrWhiteSpace(_settings.WirelessSsid) ? "当前 WiFi" : _settings.WirelessSsid)}，频段 {_settings.WirelessBand} GHz");
 
+        // 先加防火墙规则，再开监听/显示二维码：否则手机第一次连进来时规则还没生效，会等到超时。
+        if (!_skipFirewall)
+        {
+            var firewall = await AdminTasks.EnsureFirewallAsync(AppLog.Info);
+            if (!firewall.Ok) AppLog.Warn("防火墙：" + firewall.Message);
+        }
+
         try
         {
             host.Start();
@@ -345,12 +352,6 @@ public sealed partial class MainWindow : Window
             AppLog.Error("启动无线会话失败", e);
             await ShowMessageAsync("启动无线会话失败", e.Message);
             return;
-        }
-
-        if (!_skipFirewall)
-        {
-            var firewall = await AdminTasks.EnsureFirewallAsync(AppLog.Info);
-            if (!firewall.Ok) AppLog.Warn("防火墙：" + firewall.Message);
         }
     }
 
