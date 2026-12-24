@@ -1,0 +1,14 @@
+OpenHC2Windows installer
+
+- Installs for the current user; no administrator rights required.
+- Creates a Start Menu entry and an optional desktop shortcut.
+- The app is self-contained: .NET and Windows App SDK runtime are included.
+- First use needs openhc-identity.json. Put it next to OpenHC.Desktop.exe,
+  in %LOCALAPPDATA%\OpenHC\openhc-identity.json, or select it in Settings.
+- Wireless: the phone and PC must be on the same Wi-Fi/LAN. Click "Wireless",
+  allow the firewall UAC prompt, then scan the QR with HiCar. Confirm the
+  Bluetooth pairing on the phone.
+- If the first connection waits for the phone and times out, allow the firewall
+  prompt and retry. The app asks for UAC only when adding the firewall rule.
+- Uninstall keeps %LOCALAPPDATA%\OpenHC (settings, trust store, logs).
+- Project: https://atomgit.com/lqsxy/OpenHC2Windows

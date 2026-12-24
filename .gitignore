@@ -47,3 +47,6 @@ desktop/dist*/
 
 # 电脑版身份文件：只在本地保存，不提交
 desktop/**/openhc-identity.json
+
+# 安装器产物
+desktop/installer/output/

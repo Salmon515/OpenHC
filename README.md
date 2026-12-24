@@ -79,6 +79,19 @@ powershell -ExecutionPolicy Bypass -File desktop\build.ps1
 > `desktop/jvm` 没有自己的 Gradle wrapper，使用仓库根目录的 `gradlew`。
 > 第一次构建会下载 Gradle、Kotlin 和 IKVM 的 NuGet 包，耗时较长。
 
+## 安装包
+
+需要 Inno Setup 6（只用于生成安装包，运行不需要），然后：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File desktop\installer\build-installer.ps1
+```
+
+产物在 `desktop\installer\output\`：`OpenHC2Windows-Setup-0.1.0-x64.exe` 和 `.sha256`。
+用户级安装到 `%LOCALAPPDATA%\Programs\OpenHC2Windows`，不要求管理员权限；创建开始菜单项和可选的桌面快捷方式；
+卸载不删除 `%LOCALAPPDATA%\OpenHC` 里的设置和信任库。安装包不包含 `openhc-identity.json`。
+详见 [desktop/installer/README.md](desktop/installer/README.md)。
+
 ## 第一次使用
 
 ### 1. 准备身份文件

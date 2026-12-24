@@ -77,6 +77,19 @@ powershell -ExecutionPolicy Bypass -File desktop\build.ps1
 
 发布产物在 `desktop\dist\OpenHC.Desktop.exe`（脚本默认 `dotnet publish --self-contained true`）。
 
+### 安装包
+
+需要 Inno Setup 6（只用于生成安装包，运行不需要），然后：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File desktop\installer\build-installer.ps1
+```
+
+产物在 `desktop\installer\output\`：`OpenHC2Windows-Setup-0.1.0-x64.exe` 和 `.sha256`。
+用户级安装到 `%LOCALAPPDATA%\Programs\OpenHC2Windows`，创建开始菜单项和可选的桌面快捷方式；
+支持 `/VERYSILENT` 静默安装，卸载不删除 `%LOCALAPPDATA%\OpenHC`。详见
+[installer/README.md](installer/README.md)。
+
 > `desktop/jvm` 没有自己的 Gradle wrapper，使用仓库根目录的 `gradlew`。
 > 第一次构建会下载 Gradle、Kotlin 和 IKVM 的 NuGet 包，耗时较长。
 
