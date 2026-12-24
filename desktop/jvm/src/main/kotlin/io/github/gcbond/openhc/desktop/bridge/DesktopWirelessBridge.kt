@@ -3,6 +3,7 @@ package io.github.gcbond.openhc.desktop.bridge
 import io.github.gcbond.openhc.core.common.identity.IdentityAssets
 import io.github.gcbond.openhc.core.hisight.AccessUnitSink
 import io.github.gcbond.openhc.core.hisight.HiSightInput
+import io.github.gcbond.openhc.core.nearby.BleAdvertisement
 import io.github.gcbond.openhc.core.nearby.NearbySession
 import io.github.gcbond.openhc.core.nearby.WifiMode
 import io.github.gcbond.openhc.core.session.DisplaySettings
@@ -16,6 +17,7 @@ import io.github.gcbond.openhc.core.session.WirelessOutput
 import io.github.gcbond.openhc.core.session.WirelessReceiverConfig
 import io.github.gcbond.openhc.core.session.WirelessReceiverSession
 import io.github.gcbond.openhc.core.session.WirelessRunnerBridge
+import java.util.concurrent.atomic.AtomicInteger
 
 /** 无线会话特有的事件，和 [DesktopListener] 的公共事件一起交给 C#。 */
 interface DesktopWirelessListener : DesktopListener {
@@ -43,6 +45,8 @@ interface DesktopWirelessPlatform {
     fun connectRfcomm(id: Int, address: String, uuid: String, channel: Int)
     fun writeRfcomm(id: Int, data: ByteArray)
     fun closeRfcomm(id: Int)
+    fun startBleDiscovery(serviceUuid: String, serviceData: ByteArray)
+    fun stopBleDiscovery()
     fun startWifi(id: Int)
     fun stopWifi(id: Int)
 }
@@ -118,6 +122,10 @@ class DesktopWirelessSession(
     private val listener: DesktopWirelessListener,
     private val platform: DesktopWirelessPlatform,
 ) {
+    private companion object {
+        val discoverySequence = AtomicInteger()
+    }
+
     private val trustStore = DesktopTrustStore(trustPersistence)
 
     private val wirelessConfig = WirelessReceiverConfig(
@@ -125,7 +133,7 @@ class DesktopWirelessSession(
         bluetoothAddress = config.bluetoothAddress,
         display = config.displaySettings(),
         trustStore = trustStore,
-        supportsUsb = false,
+        supportsUsb = true,
         touchInput = config.touchInput,
         keyInput = config.keyInput,
         mediaKeyInput = config.mediaKeyInput,
@@ -275,10 +283,17 @@ class DesktopWirelessSession(
             is WirelessAction.StopWifiNetwork -> platform.stopWifi(output.id)
 
             is WirelessEvent.PairingReady -> {
+                platform.startBleDiscovery(
+                    BleAdvertisement.SERVICE_DATA_UUID.toString(),
+                    BleAdvertisement.payload(config.identity.host, discoverySequence.getAndIncrement() and 0xff),
+                )
                 listener.onPinCode(output.pinCode)
                 listener.onWirelessPairingReady(output.qrCode, output.pinCode)
             }
-            is WirelessEvent.PhoneBluetoothConnected -> listener.onWirelessPhoneBluetoothConnected(output.address)
+            is WirelessEvent.PhoneBluetoothConnected -> {
+                platform.stopBleDiscovery()
+                listener.onWirelessPhoneBluetoothConnected(output.address)
+            }
             is WirelessEvent.BluetoothHandshakeCompleted -> listener.onWirelessHandshakeCompleted(output.encrypted)
             is WirelessEvent.DataChannelNegotiated -> listener.onWirelessDataChannelNegotiated(output.frequencyMhz)
             is WirelessEvent.WifiNetworkReady -> listener.onWirelessWifiNetworkReady(output.frequencyMhz)
@@ -286,6 +301,7 @@ class DesktopWirelessSession(
                 listener.onWirelessConnectionInfoSent(output.port, output.phoneMac, output.channel ?: 0)
             is WirelessEvent.ReconnectAwaitingPhone -> listener.onWirelessAwaitingPhone(output.status)
             is WirelessEvent.Ended -> {
+                platform.stopBleDiscovery()
                 touch.enabled = false
                 listener.onWirelessEnded(output.reason.toString())
             }

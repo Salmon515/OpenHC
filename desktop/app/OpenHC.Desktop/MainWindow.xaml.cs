@@ -31,6 +31,7 @@ public sealed partial class MainWindow : Window
     private WirelessPlatform? _wirelessPlatform;
     private readonly HashSet<ulong> _pairAttempted = new();
     private bool _autoPairTried;
+    private bool _systemBluetoothPaired;
     private int _autoPairStarted;
     private bool _skipFirewall;
     private CancellationTokenSource? _demoCts;
@@ -62,6 +63,12 @@ public sealed partial class MainWindow : Window
 
         TouchLayer.SizeChanged += (_, _) => UpdateViewport();
         Player.SizeChanged += (_, _) => UpdateViewport();
+        EmptyState.SizeChanged += (_, _) => UpdateEmptyLayout();
+        ProjectionArea.SizeChanged += (_, e) =>
+        {
+            var height = e.NewSize.Height;
+            LogPanel.MaxHeight = Math.Min(190, height < 340 ? height / 6 : height / 4);
+        };
         Closed += OnWindowClosed;
 
         UpdateIdentitySummary();
@@ -313,6 +320,7 @@ public sealed partial class MainWindow : Window
 
         _wirelessPlatform = platform;
         _autoPairTried = false;
+        _systemBluetoothPaired = false;
         Interlocked.Exchange(ref _autoPairStarted, 0);
         lock (_pairAttempted) _pairAttempted.Clear();
         platform.RfcommAccepted += (id, address) => _ = EnsurePhonePairedAsync(platform, address);
@@ -385,7 +393,50 @@ public sealed partial class MainWindow : Window
         EmptyState.Visibility = Visibility.Visible;
         AppLog.Info("无线配对二维码已就绪（蓝牙控制监听已开好）");
         SetStatus("用手机 HiCar 扫码连接",
-            "手机和电脑连同一个 WiFi；第一次连入时如果手机弹出系统蓝牙配对，请点「配对」确认；USB 调试可以继续开着。", true);
+            "手机和电脑连同一个 WiFi；第一次连入时如果手机弹出系统蓝牙配对，请点「配对」确认；USB 调试可以继续开着。", false);
+        EmptyState.ChangeView(null, 0, null, disableAnimation: true);
+    }
+
+    private void UpdateEmptyLayout()
+    {
+        var viewportWidth = EmptyState.ActualWidth;
+        var viewportHeight = EmptyState.ActualHeight;
+        if (viewportWidth <= 0 || viewportHeight <= 0) return;
+
+        var padding = viewportWidth < 632 ? 12 : 16;
+        var width = Math.Clamp(viewportWidth - 2 * padding, 0, 900);
+        var height = viewportHeight - 2 * padding;
+        var showQr = QrPanel.Visibility == Visibility.Visible;
+        var compact = width < 600;
+        var sideBySide = showQr && (!compact || (width >= 380 && height < 460));
+        var qrLimit = Math.Min(280, sideBySide ? width * 0.43 : width);
+        var horizontalGap = compact ? 16 : 24;
+        const double verticalGap = 16;
+
+        EmptyViewport.MinHeight = viewportHeight;
+        EmptyViewport.Padding = new Thickness(padding);
+        EmptyLayout.Width = width;
+        EmptyTitle.Text = showQr ? "用手机 HiCar 扫描二维码" : "把华为手机投到电脑上";
+        EmptyTitle.FontSize = compact ? 20 : 24;
+        PinText.FontSize = compact ? 28 : 32;
+        TextPanel.Spacing = compact ? 6 : 8;
+        Grid.SetColumnSpan(QrPanel, sideBySide ? 1 : 2);
+        QrPanel.Margin = sideBySide ? new Thickness(0, 0, horizontalGap, 0) : new Thickness(0, 0, 0, verticalGap);
+        Grid.SetRow(TextPanel, sideBySide ? 0 : 1);
+        Grid.SetColumn(TextPanel, sideBySide ? 1 : 0);
+        Grid.SetColumnSpan(TextPanel, sideBySide ? 1 : 2);
+        var minQrSize = Math.Min(160, qrLimit);
+        var qrSize = Math.Clamp(height, minQrSize, qrLimit);
+        TextPanel.Width = Math.Min(620, sideBySide ? width - qrSize - horizontalGap : width);
+        if (!showQr) return;
+
+        if (!sideBySide)
+        {
+            TextPanel.Measure(new Windows.Foundation.Size(TextPanel.Width, double.PositiveInfinity));
+            qrSize = Math.Clamp(height - TextPanel.DesiredSize.Height - verticalGap, minQrSize, qrLimit);
+        }
+        // 保留足够的扫码尺寸。窗口再矮时由 ScrollViewer 显示剩余内容。
+        QrSize.Width = QrSize.Height = Math.Floor(qrSize);
     }
 
     /// <summary>
@@ -396,8 +447,7 @@ public sealed partial class MainWindow : Window
     {
         try
         {
-            var current = _wirelessPlatform;
-            if (current != null && !ReferenceEquals(current, platform)) return;
+            if (!ReferenceEquals(_wirelessPlatform, platform)) return;
 
             if (!BluetoothPairing.TryParseAddress(addressText, out var address) || address == 0)
             {
@@ -415,6 +465,7 @@ public sealed partial class MainWindow : Window
             {
                 if (await BluetoothPairing.IsPairedAsync(address))
                 {
+                    NoteSystemBluetoothPaired(platform);
                     AppLog.Info("蓝牙：手机和电脑已经配对");
                     return;
                 }
@@ -434,6 +485,8 @@ public sealed partial class MainWindow : Window
             var result = await BluetoothPairing.PairAsync(
                 address, "手机", ShowPairingPromptAsync, AppLog.Info, CancellationToken.None);
 
+            if (result.Success) NoteSystemBluetoothPaired(platform);
+
             if (result.Success && result.AlreadyPaired)
             {
                 AppLog.Info("蓝牙：" + result.Message);
@@ -444,7 +497,7 @@ public sealed partial class MainWindow : Window
             {
                 AppLog.Info("蓝牙：" + result.Message);
                 EnqueueUi(() => SetStatus("蓝牙配对成功",
-                    "请重新点「无线连接」，让手机再扫码一次；这次 HiCar 应该能通过设备绑定。", false));
+                    "请重新点「无线连接」，再用手机 HiCar 扫码。", false));
                 await ShowMessageAsync("蓝牙配对成功",
                     "电脑和手机已经完成系统蓝牙配对。\n\n" +
                     "请在手机上重新打开 HiCar（或再点一次「无线连接」重新扫码）。");
@@ -463,6 +516,11 @@ public sealed partial class MainWindow : Window
             AppLog.Error("蓝牙：自动配对出错", e);
         }
     }
+
+    private void NoteSystemBluetoothPaired(WirelessPlatform platform) => EnqueueUi(() =>
+    {
+        if (ReferenceEquals(_wirelessPlatform, platform)) _systemBluetoothPaired = true;
+    });
 
     /// <summary>只负责把回调排到 UI 线程；不像 OnUi 那样依赖当前会话存在。</summary>
     private void EnqueueUi(Action action)
@@ -687,12 +745,16 @@ public sealed partial class MainWindow : Window
         EmptyState.Visibility = Visibility.Visible;
         Player.Visibility = Visibility.Visible;
 
-        var bluetoothFailure = reason.Contains("蓝牙控制通道失败", StringComparison.Ordinal) ||
-                               reason.Contains("认证", StringComparison.Ordinal);
+        var bluetoothFailure = platform != null &&
+            (reason.Contains("蓝牙控制通道失败", StringComparison.Ordinal) ||
+             reason.Contains("认证", StringComparison.Ordinal));
+        var paired = _systemBluetoothPaired;
         var hint = bluetoothFailure
-            ? _autoPairTried
-                ? "电脑已经主动发起蓝牙配对：请在手机上确认配对，然后重新点「无线连接」扫码。"
-                : "如果手机提示未配对，电脑会在手机连入时自动发起配对；也可以在「设置」里打开 Windows 蓝牙设置手动配对。"
+            ? paired
+                ? "Windows 已确认系统蓝牙配对。可在「日志」查看连接停在哪一步。"
+                : _autoPairTried
+                    ? "电脑已经主动发起蓝牙配对：请在手机上确认配对，然后重新点「无线连接」扫码。"
+                    : "如果手机提示未配对，电脑会在手机连入时自动发起配对；也可以在「设置」里打开 Windows 蓝牙设置手动配对。"
             : sent
                 ? "如果还要连，请拔下手机，等 5 秒再插，然后重新点「连接手机」。"
                 : "点「连接手机」或「无线连接」可以重试。";
@@ -717,7 +779,7 @@ public sealed partial class MainWindow : Window
             AppLog.Warn("关闭无线平台时出错：" + e.Message);
         }
 
-        if (bluetoothFailure && !_autoPairTried) await ShowBluetoothPairingHelpAsync();
+        if (bluetoothFailure && !paired && !_autoPairTried) await ShowBluetoothPairingHelpAsync();
     }
 
     private async Task DisconnectAsync(string status)
@@ -1109,7 +1171,8 @@ public sealed partial class MainWindow : Window
     }
 
     private void LogToggleButton_Click(object sender, RoutedEventArgs e)
-    {        var show = LogPanel.Visibility != Visibility.Visible;
+    {
+        var show = LogPanel.Visibility != Visibility.Visible;
         LogPanel.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         LogToggleButton.Content = show ? "隐藏日志" : "日志";
         if (show) LogScroll.ChangeView(null, LogScroll.ScrollableHeight, null);
@@ -1208,7 +1271,12 @@ public sealed partial class MainWindow : Window
     {
         StatusText.Text = status;
         if (hint != null) HintText.Text = hint;
-        if (progress.HasValue) Progress.IsActive = progress.Value;
+        if (progress.HasValue)
+        {
+            Progress.IsActive = progress.Value;
+            Progress.Visibility = progress.Value ? Visibility.Visible : Visibility.Collapsed;
+        }
+        if (hint != null || progress.HasValue) UpdateEmptyLayout();
     }
 
     private async Task ShowBluetoothPairingHelpAsync()
@@ -1219,11 +1287,10 @@ public sealed partial class MainWindow : Window
         {
             var dialog = new ContentDialog
             {
-                Title = "需要先配对蓝牙",
+                Title = "检查系统蓝牙配对",
                 Content = new TextBlock
                 {
-                    Text = $"手机日志显示：电脑（{address}）在手机侧还是「未配对」，HiCar 的 AllConnect 绑定失败，" +
-                           "所以它在认证子通道之前就断开了。\n\n" +
+                    Text = $"Windows 尚未确认手机与电脑（{address}）已配对。请检查系统蓝牙设置。\n\n" +
                            "正常情况下，手机连入时电脑会自动发起系统蓝牙配对，手机弹窗点「配对」即可。" +
                            "如果这次没来得及弹，也可以在这里打开 Windows 蓝牙设置手动配对" +
                            "（手机蓝牙设置页打开，让电脑能搜到），然后重新点「无线连接」扫码。\n\n" +

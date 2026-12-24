@@ -58,6 +58,8 @@ public interface IWirelessPlatform
     void ConnectRfcomm(int id, string address, string uuid, int channel);
     void WriteRfcomm(int id, byte[] data);
     void CloseRfcomm(int id);
+    void StartBleDiscovery(string serviceUuid, byte[] serviceData);
+    void StopBleDiscovery();
     void StartWifi(int id);
     void StopWifi(int id);
 }

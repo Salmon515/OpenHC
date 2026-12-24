@@ -49,89 +49,65 @@
         </Grid>
 
         <!-- 投屏区域 -->
-        <Grid Grid.Row="2" Background="#FF0B0B0B">
-            <MediaPlayerElement x:Name="Player"
-                                AreTransportControlsEnabled="False"
-                                Stretch="Uniform"
-                                AutoPlay="True" />
+        <Grid x:Name="ProjectionArea" Grid.Row="2" Background="#FF0B0B0B">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
 
-            <Canvas x:Name="TouchLayer" Background="#01000000"
-                    PointerPressed="TouchLayer_PointerPressed"
-                    PointerMoved="TouchLayer_PointerMoved"
-                    PointerReleased="TouchLayer_PointerReleased"
-                    PointerCanceled="TouchLayer_PointerCanceled"
-                    PointerCaptureLost="TouchLayer_PointerCaptureLost" />
+            <Grid Grid.Row="0">
+                <MediaPlayerElement x:Name="Player"
+                                    AreTransportControlsEnabled="False"
+                                    Stretch="Uniform"
+                                    AutoPlay="True" />
 
-            <Grid x:Name="EmptyState" IsHitTestVisible="False">
-                <Grid x:Name="EmptyLayout" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="1100" Padding="24">
-                    <VisualStateManager.VisualStateGroups>
-                        <VisualStateGroup>
-                            <VisualState x:Name="WidePairing">
-                                <VisualState.StateTriggers>
-                                    <AdaptiveTrigger MinWindowWidth="980" />
-                                </VisualState.StateTriggers>
-                                <VisualState.Setters>
-                                    <Setter Target="QrPanel.(Grid.Row)" Value="0" />
-                                    <Setter Target="QrPanel.(Grid.Column)" Value="0" />
-                                    <Setter Target="QrPanel.(Grid.ColumnSpan)" Value="1" />
-                                    <Setter Target="QrPanel.Margin" Value="0,0,28,0" />
-                                    <Setter Target="TextPanel.(Grid.Row)" Value="0" />
-                                    <Setter Target="TextPanel.(Grid.Column)" Value="1" />
-                                    <Setter Target="TextPanel.(Grid.ColumnSpan)" Value="1" />
-                                </VisualState.Setters>
-                            </VisualState>
-                            <VisualState x:Name="NarrowPairing">
-                                <VisualState.StateTriggers>
-                                    <AdaptiveTrigger MinWindowWidth="0" />
-                                </VisualState.StateTriggers>
-                                <VisualState.Setters>
-                                    <Setter Target="QrPanel.(Grid.Row)" Value="0" />
-                                    <Setter Target="QrPanel.(Grid.Column)" Value="0" />
-                                    <Setter Target="QrPanel.(Grid.ColumnSpan)" Value="2" />
-                                    <Setter Target="QrPanel.Margin" Value="0,0,0,16" />
-                                    <Setter Target="TextPanel.(Grid.Row)" Value="1" />
-                                    <Setter Target="TextPanel.(Grid.Column)" Value="0" />
-                                    <Setter Target="TextPanel.(Grid.ColumnSpan)" Value="2" />
-                                </VisualState.Setters>
-                            </VisualState>
-                        </VisualStateGroup>
-                    </VisualStateManager.VisualStateGroups>
+                <Canvas x:Name="TouchLayer" Background="#01000000"
+                        PointerPressed="TouchLayer_PointerPressed"
+                        PointerMoved="TouchLayer_PointerMoved"
+                        PointerReleased="TouchLayer_PointerReleased"
+                        PointerCanceled="TouchLayer_PointerCanceled"
+                        PointerCaptureLost="TouchLayer_PointerCaptureLost" />
 
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="*" />
-                    </Grid.ColumnDefinitions>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                    </Grid.RowDefinitions>
+                <ScrollViewer x:Name="EmptyState" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled"
+                              VerticalScrollBarVisibility="Auto">
+                    <Grid x:Name="EmptyViewport" Padding="16">
+                        <Grid x:Name="EmptyLayout" HorizontalAlignment="Center" VerticalAlignment="Center">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
 
-                    <StackPanel x:Name="QrPanel" Grid.Row="0" Grid.Column="0" Spacing="8"
-                                Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center">
-                        <TextBlock Text="用手机 HiCar 扫描二维码" FontSize="16" HorizontalAlignment="Center" />
-                        <Border Background="White" CornerRadius="8" Padding="8" HorizontalAlignment="Center">
-                            <Canvas x:Name="QrCanvas" Width="280" Height="280" />
-                        </Border>
-                    </StackPanel>
+                            <Border x:Name="QrPanel" Grid.ColumnSpan="2" Background="White" CornerRadius="8"
+                                    HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"
+                                    AutomationProperties.Name="HiCar 配对二维码">
+                                <Viewbox x:Name="QrSize" Width="280" Height="280">
+                                    <Canvas x:Name="QrCanvas" Width="280" Height="280" />
+                                </Viewbox>
+                            </Border>
 
-                    <StackPanel x:Name="TextPanel" Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2" Spacing="14"
-                                MaxWidth="620" HorizontalAlignment="Center" VerticalAlignment="Center">
-                        <TextBlock Text="把华为手机投到电脑上" FontSize="28" FontWeight="SemiBold"
-                                   HorizontalAlignment="Center" />
-                        <TextBlock x:Name="HintText"
-                                   Text="用数据线连接华为/荣耀手机，手机选「传输文件」，关闭 USB 调试，然后点右上角「连接手机」。"
-                                   TextWrapping="Wrap" HorizontalAlignment="Center" TextAlignment="Center"
-                                   Opacity="0.75" />
-                        <TextBlock x:Name="PinText" FontSize="40" FontWeight="Bold" FontFamily="Consolas"
-                                   HorizontalAlignment="Center" Visibility="Collapsed" />
-                        <ProgressRing x:Name="Progress" IsActive="False" Width="34" Height="34" />
-                        <TextBlock Text="第一次使用：在「设置」里选身份文件；有线要按 README 装一次 WinUSB，无线填一次 WiFi 密码。"
-                                   TextWrapping="Wrap" TextAlignment="Center" Opacity="0.55" FontSize="12" />
-                    </StackPanel>
-                </Grid>
+                            <StackPanel x:Name="TextPanel" Grid.Row="1" Grid.ColumnSpan="2" Spacing="8"
+                                        HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="620">
+                                <TextBlock x:Name="EmptyTitle" Text="把华为手机投到电脑上" FontSize="24" FontWeight="SemiBold"
+                                           TextWrapping="Wrap" TextAlignment="Center" />
+                                <TextBlock x:Name="PinText" FontSize="32" FontWeight="Bold" FontFamily="Consolas"
+                                           TextWrapping="Wrap" TextAlignment="Center" Visibility="Collapsed" />
+                                <TextBlock x:Name="HintText"
+                                           Text="用数据线连接华为/荣耀手机，手机选「传输文件」，关闭 USB 调试，然后点右上角「连接手机」。"
+                                           TextWrapping="Wrap" TextAlignment="Center" Opacity="0.75" />
+                                <ProgressRing x:Name="Progress" IsActive="False" Width="24" Height="24" Visibility="Collapsed" />
+                                <TextBlock Text="第一次使用：在「设置」里选身份文件；有线要按 README 装一次 WinUSB，无线填一次 WiFi 密码。"
+                                           TextWrapping="Wrap" TextAlignment="Center" Opacity="0.55" FontSize="12" />
+                            </StackPanel>
+                        </Grid>
+                    </Grid>
+                </ScrollViewer>
             </Grid>
 
-            <Border x:Name="LogPanel" VerticalAlignment="Bottom" MaxHeight="190"
+            <Border x:Name="LogPanel" Grid.Row="1" MaxHeight="190"
                     Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                     BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,1,0,0"
                     Padding="12" Visibility="Collapsed">

@@ -116,6 +116,11 @@ public sealed class WirelessSessionHost : ISessionHost, DesktopWirelessListener,
         _platform.CloseRfcomm(id);
     }
 
+    public void startBleDiscovery(string serviceUuid, byte[] serviceData) =>
+        _platform.StartBleDiscovery(serviceUuid, serviceData);
+
+    public void stopBleDiscovery() => _platform.StopBleDiscovery();
+
     public void startWifi(int id)
     {
         Emit(Log, $"平台：准备 WiFi 网络 id={id}");

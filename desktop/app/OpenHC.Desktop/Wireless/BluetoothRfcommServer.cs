@@ -14,8 +14,8 @@ namespace OpenHC.Desktop.Wireless;
 /// <summary>
 /// Windows 蓝牙 RFCOMM 服务端：
 /// - 控制服务（needChannelNumber=false）用 32feet/WinRT，带 SDP 记录，手机扫码后按 UUID 找过来；
-/// - 认证子通道（needChannelNumber=true）用原生 Winsock，显式绑定一个空闲通道（6～30），把通道号告诉手机。
-/// 每个监听只接受一条连接；数据读写各自线程。
+/// - 认证子通道（needChannelNumber=true）优先用带 SDP 的监听，无法取得通道号时改用原生 Winsock。
+/// 每个监听只接受一条连接，由会话负责关闭监听和已接入的连接；数据读写各自线程。
 /// </summary>
 internal sealed class BluetoothRfcommServer : IDisposable
 {
@@ -89,7 +89,7 @@ internal sealed class BluetoothRfcommServer : IDisposable
         var entry = new ManagedListener(listener);
         lock (_gate) _managed[id] = entry;
         _onListening(id, channel);
-        var thread = new Thread(() => AcceptManaged(entry, acceptId))
+        var thread = new Thread(() => AcceptManaged(id, entry, acceptId))
         {
             IsBackground = true,
             Name = "OpenHC-BtAccept",
@@ -122,29 +122,33 @@ internal sealed class BluetoothRfcommServer : IDisposable
         }
     }
 
-    private void AcceptManaged(ManagedListener entry, int acceptId)
+    private void AcceptManaged(int listenerId, ManagedListener entry, int acceptId)
     {
+        BluetoothClient? client = null;
         try
         {
-            var client = entry.Listener.AcceptBluetoothClient();
-            if (entry.Closed)
-            {
-                client.Dispose();
-                return;
-            }
-            // 只接受一条；SDP 记录可以撤掉了，手机已经在连接上了。
-            try { entry.Listener.Stop(); } catch { }
+            client = entry.Listener.AcceptBluetoothClient();
             var address = PeerAddress(client);
-            _log($"蓝牙控制连接已接受：{address}");
+            var connection = new RfcommConnection(acceptId, new StreamIo(client.GetStream(), client), _onData, _onClosed, _onError, _log);
+            lock (_gate)
+            {
+                if (!_managed.ContainsKey(listenerId)) return;
+                _connections.Add(acceptId, connection);
+                client = null; // 已将套接字所有权交给连接。
+            }
+
+            // 会话会在认证子通道接入后关闭监听。在此之前保留 SDP 记录和已占用的通道号。
+            _log($"蓝牙连接已接受：监听 id={listenerId}，对端 {address}");
             _onAccepted(acceptId, address);
-            var stream = client.GetStream();
-            var connection = new RfcommConnection(acceptId, new StreamIo(stream, client), _onData, _onClosed, _onError);
-            lock (_gate) _connections[acceptId] = connection;
             connection.Start();
         }
         catch (Exception e)
         {
             if (!entry.Closed) _onError(acceptId, "蓝牙接受连接失败：" + e.Message);
+        }
+        finally
+        {
+            client?.Dispose();
         }
     }
 
@@ -154,7 +158,7 @@ internal sealed class BluetoothRfcommServer : IDisposable
         lock (_gate) _raw[id] = listener;
         _log($"蓝牙认证监听已开：通道 {listener.Channel}");
         _onListening(id, listener.Channel);
-        var thread = new Thread(() => AcceptRaw(listener, acceptId))
+        var thread = new Thread(() => AcceptRaw(id, listener, acceptId))
         {
             IsBackground = true,
             Name = "OpenHC-BtRawAccept",
@@ -163,23 +167,34 @@ internal sealed class BluetoothRfcommServer : IDisposable
         thread.Start();
     }
 
-    private void AcceptRaw(RawListener listener, int acceptId)
+    private void AcceptRaw(int listenerId, RawListener listener, int acceptId)
     {
+        var socket = IntPtr.Zero;
         try
         {
-            var socket = listener.Accept();
-            if (socket == IntPtr.Zero || listener.Closed) return;
+            socket = listener.Accept();
+            if (socket == IntPtr.Zero) return;
             RawBluetooth.AllowNullAuthentication(socket);
             var address = RawListener.PeerAddress(socket);
+            var connection = new RfcommConnection(acceptId, new RawIo(socket), _onData, _onClosed, _onError, _log);
+            lock (_gate)
+            {
+                if (!_raw.ContainsKey(listenerId)) return;
+                _connections.Add(acceptId, connection);
+                socket = IntPtr.Zero;
+            }
+
             _log($"蓝牙认证连接已接受：{address}");
             _onAccepted(acceptId, address);
-            var connection = new RfcommConnection(acceptId, new RawIo(socket), _onData, _onClosed, _onError);
-            lock (_gate) _connections[acceptId] = connection;
             connection.Start();
         }
         catch (Exception e)
         {
             if (!listener.Closed) _onError(acceptId, "蓝牙认证通道接受失败：" + e.Message);
+        }
+        finally
+        {
+            if (socket != IntPtr.Zero) RawBluetooth.closesocket(socket);
         }
     }
 
@@ -327,13 +342,14 @@ internal sealed class BluetoothRfcommServer : IDisposable
             _client = client;
         }
 
-        public int Read(byte[] buffer)
-        {
-            try { return _stream.Read(buffer, 0, buffer.Length); }
-            catch (IOException) { return 0; }
-        }
+        public int Read(byte[] buffer) => _stream.Read(buffer, 0, buffer.Length);
 
-        public void Write(byte[] data) => _stream.Write(data, 0, data.Length);
+        public void Write(byte[] data)
+        {
+            _stream.Write(data, 0, data.Length);
+            // 控制和认证都是短请求、短应答。每帧写完就刷新，手机收到应答后才会继续。
+            _stream.Flush();
+        }
 
         public void Close()
         {
@@ -353,7 +369,8 @@ internal sealed class BluetoothRfcommServer : IDisposable
             var handle = _socket;
             if (handle == IntPtr.Zero) return 0;
             var n = RawBluetooth.recv(handle, buffer, buffer.Length, 0);
-            return n < 0 ? 0 : n;
+            if (n < 0) throw new SocketException(Marshal.GetLastPInvokeError());
+            return n;
         }
 
         public void Write(byte[] data)
@@ -385,6 +402,7 @@ internal sealed class BluetoothRfcommServer : IDisposable
         private readonly Action<int, byte[]> _onData;
         private readonly Action<int> _onClosed;
         private readonly Action<int, string> _onError;
+        private readonly Action<string> _log;
         private readonly BlockingCollection<byte[]> _queue = new(new ConcurrentQueue<byte[]>(), 256);
         private volatile bool _closed;
 
@@ -393,13 +411,15 @@ internal sealed class BluetoothRfcommServer : IDisposable
             IRfcommIo io,
             Action<int, byte[]> onData,
             Action<int> onClosed,
-            Action<int, string> onError)
+            Action<int, string> onError,
+            Action<string> log)
         {
             _id = id;
             _io = io;
             _onData = onData;
             _onClosed = onClosed;
             _onError = onError;
+            _log = log;
         }
 
         public void Start()
@@ -433,6 +453,7 @@ internal sealed class BluetoothRfcommServer : IDisposable
                     if (n <= 0) break;
                     var copy = new byte[n];
                     Buffer.BlockCopy(buffer, 0, copy, 0, n);
+                    _log($"RFCOMM 读取完成 id={_id}，{n} 字节");
                     _onData(_id, copy);
                 }
                 if (!_closed)
@@ -465,6 +486,7 @@ internal sealed class BluetoothRfcommServer : IDisposable
                     try
                     {
                         _io.Write(data);
+                        _log($"RFCOMM 写入完成 id={_id}，{data.Length} 字节");
                     }
                     catch (Exception e)
                     {

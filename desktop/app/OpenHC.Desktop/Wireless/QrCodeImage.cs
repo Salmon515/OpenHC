@@ -2,7 +2,6 @@ using Microsoft.UI;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Shapes;
-using Windows.UI;
 using ZXing;
 using ZXing.QrCode;
 
@@ -16,13 +15,13 @@ internal static class QrCodeImage
         canvas.Children.Clear();
         var hints = new Dictionary<EncodeHintType, object>
         {
-            [EncodeHintType.MARGIN] = 1,
+            [EncodeHintType.MARGIN] = 4,
             [EncodeHintType.CHARACTER_SET] = "UTF-8",
         };
         var matrix = new QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, 0, 0, hints);
-        var size = Math.Min(canvas.Width, canvas.Height);
-        if (size <= 0) size = 300;
-        var scale = size / matrix.Width;
+        var scale = Math.Floor(Math.Min(canvas.Width / matrix.Width, canvas.Height / matrix.Height));
+        var left = Math.Floor((canvas.Width - matrix.Width * scale) / 2);
+        var top = Math.Floor((canvas.Height - matrix.Height * scale) / 2);
         var black = new SolidColorBrush(Colors.Black);
         for (var y = 0; y < matrix.Height; y++)
         {
@@ -31,12 +30,12 @@ internal static class QrCodeImage
                 if (!matrix[x, y]) continue;
                 var cell = new Rectangle
                 {
-                    Width = Math.Ceiling(scale),
-                    Height = Math.Ceiling(scale),
+                    Width = scale,
+                    Height = scale,
                     Fill = black,
                 };
-                Canvas.SetLeft(cell, x * scale);
-                Canvas.SetTop(cell, y * scale);
+                Canvas.SetLeft(cell, left + x * scale);
+                Canvas.SetTop(cell, top + y * scale);
                 canvas.Children.Add(cell);
             }
         }

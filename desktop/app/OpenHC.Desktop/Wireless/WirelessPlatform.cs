@@ -20,6 +20,7 @@ internal sealed class WirelessPlatform : IWirelessPlatform, IDisposable
     public event Action<int>? WifiClosed;
 
     private readonly BluetoothRfcommServer _bluetooth;
+    private readonly BleDiscovery _discovery;
     private readonly WifiNetworkManager _wifi;
 
     public WirelessPlatform(WirelessNetworkSettings settings)
@@ -31,6 +32,7 @@ internal sealed class WirelessPlatform : IWirelessPlatform, IDisposable
             id => RfcommClosed?.Invoke(id),
             (id, message) => RfcommError?.Invoke(id, message),
             message => Log?.Invoke(message));
+        _discovery = new BleDiscovery(message => Log?.Invoke(message));
         _wifi = new WifiNetworkManager(
             settings,
             (id, ip, ssid, bssid, password, frequency) =>
@@ -51,12 +53,18 @@ internal sealed class WirelessPlatform : IWirelessPlatform, IDisposable
 
     public void CloseRfcomm(int id) => _bluetooth.Close(id);
 
+    public void StartBleDiscovery(string serviceUuid, byte[] serviceData) =>
+        _ = _discovery.StartAsync(Guid.Parse(serviceUuid), serviceData);
+
+    public void StopBleDiscovery() => _discovery.Stop();
+
     public void StartWifi(int id) => _wifi.Start(id);
 
     public void StopWifi(int id) => _wifi.Stop(id);
 
     public void Dispose()
     {
+        _discovery.Stop();
         _bluetooth.Dispose();
     }
 }
