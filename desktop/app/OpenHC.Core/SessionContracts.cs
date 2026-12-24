@@ -79,5 +79,6 @@ public sealed class WirelessOptions
     public bool Touch { get; init; } = true;
     public bool KeyInput { get; init; } = true;
     public bool MediaKeyInput { get; init; }
+    public bool Audio { get; init; } = true;
     public required string TrustFile { get; init; }
 }

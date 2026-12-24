@@ -22,6 +22,7 @@
     <PackageReference Include="System.Management" Version="8.0.0" />
     <PackageReference Include="InTheHand.Net.Bluetooth" Version="4.2.2" />
     <PackageReference Include="ZXing.Net" Version="0.16.11" />
+    <PackageReference Include="NAudio" Version="2.2.1" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
     <PackageReference Include="System.Text.Encoding.CodePages" Version="8.0.0" />
     <!-- IKVM 的运行时包会经 ProjectReference 传进来；带 RID 的项目还需要 MSBuild 任务。 -->

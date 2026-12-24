@@ -30,6 +30,12 @@ public sealed class WirelessSessionHost : ISessionHost, DesktopWirelessListener,
     public event Action<string>? Ended;
     public event Action<byte[], long, bool>? VideoFrame;
 
+    /// <summary>手机声音：PCM 载荷、采样率、声道数、位深、编码、字节序、出声通道。</summary>
+    public event Action<byte[], int, int, int, string, string, string>? AudioPacket;
+
+    /// <summary>音频数据会话的状态和诊断。</summary>
+    public event Action<string>? AudioEvent;
+
     /// <summary>蓝牙控制监听已开好：显示二维码和连接码。</summary>
     public event Action<string, string>? PairingReady;
     public event Action<string>? WirelessStatus;
@@ -50,7 +56,8 @@ public sealed class WirelessSessionHost : ISessionHost, DesktopWirelessListener,
             options.Bitrate,
             options.Touch,
             options.KeyInput,
-            options.MediaKeyInput);
+            options.MediaKeyInput,
+            options.Audio);
         _session = new DesktopWirelessSession(_config, this, this, this);
 
         platform.Log += message => Emit(Log, message);
@@ -211,6 +218,15 @@ public sealed class WirelessSessionHost : ISessionHost, DesktopWirelessListener,
     }
 
     public void onWirelessAwaitingPhone(int status) => Emit(WirelessStatus, "等待手机上确认");
+
+    public void onAudioPacket(
+        byte[] data, int sampleRate, int channels, int bitsPerSample,
+        string codec, string byteOrder, string route)
+    {
+        try { AudioPacket?.Invoke(data, sampleRate, channels, bitsPerSample, codec, byteOrder, route); } catch { }
+    }
+
+    public void onAudioEvent(string message) => Emit(AudioEvent, message);
 
     public void onWirelessEnded(string reason)
     {

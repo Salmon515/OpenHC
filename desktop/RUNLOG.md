@@ -128,3 +128,8 @@ desktop\dist-pair\OpenHC.Desktop.exe --wireless
 - 上游 Android 的 RFCOMM 写线程在每次 `write` 后调用 `flush`。桌面版使用的 32feet 4.2.2 通过带默认缓冲的 WinRT 输出流实现 `Write`，原先没有调用 `Flush`。加上刷新后，14:19 复测中手机在应答写入后立即请求业务 19，Windows 通过 PIN 认证。
 - 当时电脑仅通过网线联网，应用没有设置 WiFi 名称，因此在认证后报组网失败。电脑使用已有的 WLAN 配置连上与手机相同的 WiFi，并以正常模式启动 OpenHC，让新版程序配置防火墙。
 - 14:22，Windows 真机完成 PIN 配对、同一 WiFi 上的 TCP 连接、设备会话和 H.264 投屏协商。收到并送出 1920×1080@60 的首帧，随后连续送出视频样本。
+
+### 音频与返回键（15:00 前后）
+
+- 无线会话向手机声明 PCM 扬声器（TCP、单总线），手机实际发 PCM；电脑用 NAudio 播放，声音正常。
+- 手机的多模态输入不认 Android 键码（hilog 报 `Unknown key code`）。改用 OpenHarmony 键码后，只有返回键（2）正常，主页/多任务/音量键不生效，所以界面只保留返回键。

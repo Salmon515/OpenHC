@@ -1,11 +1,17 @@
 package io.github.gcbond.openhc.desktop.bridge
 
 import io.github.gcbond.openhc.core.common.identity.IdentityAssets
+import io.github.gcbond.openhc.core.dmsdp.audio.AudioCodec
+import io.github.gcbond.openhc.core.dmsdp.audio.AudioEvent
+import io.github.gcbond.openhc.core.dmsdp.audio.AudioPacket
+import io.github.gcbond.openhc.core.dmsdp.audio.AudioStreamListener
+import io.github.gcbond.openhc.core.dmsdp.audio.AudioTransport
 import io.github.gcbond.openhc.core.hisight.AccessUnitSink
 import io.github.gcbond.openhc.core.hisight.HiSightInput
 import io.github.gcbond.openhc.core.nearby.BleAdvertisement
 import io.github.gcbond.openhc.core.nearby.NearbySession
 import io.github.gcbond.openhc.core.nearby.WifiMode
+import io.github.gcbond.openhc.core.session.AudioSettings
 import io.github.gcbond.openhc.core.session.DisplaySettings
 import io.github.gcbond.openhc.core.session.SessionEvent
 import io.github.gcbond.openhc.core.session.SessionOutput
@@ -30,6 +36,20 @@ interface DesktopWirelessListener : DesktopListener {
     fun onWirelessWifiNetworkReady(frequencyMhz: Int)
     fun onWirelessConnectionInfoSent(port: Int, phoneMac: String, channel: Int)
     fun onWirelessAwaitingPhone(status: Int)
+
+    /** 电脑要播放的 PCM 声音；[data] 是本次载荷的副本。 */
+    fun onAudioPacket(
+        data: ByteArray,
+        sampleRate: Int,
+        channels: Int,
+        bitsPerSample: Int,
+        codec: String,
+        byteOrder: String,
+        route: String,
+    )
+
+    /** 音频数据会话的状态和诊断。 */
+    fun onAudioEvent(message: String)
 
     /** 无线会话结束，只出现一次，总在最后。 */
     fun onWirelessEnded(reason: String)
@@ -68,6 +88,7 @@ class DesktopWirelessConfig(
     touchInput: Boolean,
     keyInput: Boolean,
     mediaKeyInput: Boolean,
+    audioEnabled: Boolean = false,
 ) {
     val identity: IdentityAssets = IdentityAssets.parse(identityJson)
     val bluetoothAddress: String = bluetoothAddress
@@ -81,6 +102,7 @@ class DesktopWirelessConfig(
     val touchInput: Boolean = touchInput
     val keyInput: Boolean = keyInput
     val mediaKeyInput: Boolean = mediaKeyInput
+    val audioEnabled: Boolean = audioEnabled
 
     init {
         require(BluetoothPattern.matches(bluetoothAddress)) { "蓝牙地址必须是 AA:BB:CC:DD:EE:FF" }
@@ -128,6 +150,33 @@ class DesktopWirelessSession(
 
     private val trustStore = DesktopTrustStore(trustPersistence)
 
+    private val audioListener = object : AudioStreamListener {
+        override fun onAudioEvent(event: AudioEvent) {
+            try {
+                listener.onAudioEvent(event.toString())
+            } catch (e: Throwable) {
+                listener.onLog("音频事件回调出错：${e.javaClass.simpleName}: ${e.message}")
+            }
+        }
+
+        override fun onAudioPacket(packet: AudioPacket) {
+            if (!packet.playable) return
+            try {
+                listener.onAudioPacket(
+                    packet.copyPayload(),
+                    packet.stream.sampleRate,
+                    packet.stream.channels,
+                    packet.stream.bitsPerSample,
+                    packet.codec.name,
+                    packet.byteOrder.name,
+                    packet.route.name,
+                )
+            } catch (e: Throwable) {
+                listener.onLog("音频包回调出错：${e.javaClass.simpleName}: ${e.message}")
+            }
+        }
+    }
+
     private val wirelessConfig = WirelessReceiverConfig(
         identity = config.identity,
         bluetoothAddress = config.bluetoothAddress,
@@ -137,6 +186,11 @@ class DesktopWirelessSession(
         touchInput = config.touchInput,
         keyInput = config.keyInput,
         mediaKeyInput = config.mediaKeyInput,
+        audio = if (config.audioEnabled) {
+            AudioSettings(transport = AudioTransport.TCP, codec = AudioCodec.PCM, multiBus = false)
+        } else {
+            null
+        },
     )
 
     private val wirelessSession = WirelessReceiverSession(
@@ -154,6 +208,7 @@ class DesktopWirelessSession(
                 listener.onLog("视频帧回调出错：${e.javaClass.simpleName}: ${e.message}")
             }
         },
+        audioListener,
     )
 
     private val bridge = WirelessRunnerBridge(wirelessSession) { output -> dispatchPlatform(output) }

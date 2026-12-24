@@ -30,6 +30,7 @@ internal static class SettingsDialog
             Dpi = current.Dpi,
             Density = current.Density,
             Touch = current.Touch,
+            Audio = current.Audio,
             WirelessSsid = current.WirelessSsid,
             WirelessBand = current.WirelessBand,
             WirelessPassword = current.WirelessPassword,
@@ -133,6 +134,15 @@ internal static class SettingsDialog
             OffContent = "关",
         };
         panel.Children.Add(touchSwitch);
+
+        var audioSwitch = new ToggleSwitch
+        {
+            IsOn = draft.Audio,
+            Header = "无线连接时在电脑上播放手机声音（实验）",
+            OnContent = "开",
+            OffContent = "关",
+        };
+        panel.Children.Add(audioSwitch);
 
         // 无线（同一 WiFi）
         panel.Children.Add(new TextBlock
@@ -251,6 +261,7 @@ internal static class SettingsDialog
         draft.Height = height;
         draft.Fps = double.IsNaN(fpsBox.Value) ? 60 : (int)Math.Round(fpsBox.Value);
         draft.Touch = touchSwitch.IsOn;
+        draft.Audio = audioSwitch.IsOn;
         draft.WirelessSsid = ssidBox.Text.Trim();
         draft.WirelessPassword = wifiPasswordBox.Password;
         draft.WirelessBand = (bandBox.SelectedItem as ComboBoxItem)?.Tag as string == "2.4" ? "2.4" : "5";

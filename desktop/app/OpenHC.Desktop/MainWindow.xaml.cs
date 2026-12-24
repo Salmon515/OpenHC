@@ -11,6 +11,7 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using OpenHC.Core;
 using OpenHC.Desktop.Admin;
+using OpenHC.Desktop.Audio;
 using OpenHC.Desktop.Video;
 using OpenHC.Desktop.Wireless;
 
@@ -29,6 +30,7 @@ public sealed partial class MainWindow : Window
 
     private ISessionHost? _host;
     private H264Player? _player;
+    private PcmAudioPlayer? _audioPlayer;
     private WirelessPlatform? _wirelessPlatform;
     private readonly HashSet<ulong> _pairAttempted = new();
     private bool _autoPairTried;
@@ -306,6 +308,7 @@ public sealed partial class MainWindow : Window
                 Touch = _settings.Touch,
                 KeyInput = true,
                 MediaKeyInput = false,
+                Audio = _settings.Audio,
                 TrustFile = AppPaths.TrustFile,
             }, platform);
         }
@@ -361,6 +364,15 @@ public sealed partial class MainWindow : Window
 
     private void SubscribeWireless(WirelessSessionHost host)
     {
+        DisposeAudio();
+        _audioPlayer = new PcmAudioPlayer(AppLog.Info);
+        host.AudioEvent += message => AppLog.Info("音频：" + message);
+        host.AudioPacket += (data, rate, channels, bits, codec, order, route) =>
+        {
+            try { _audioPlayer?.Push(data, rate, channels, bits, codec, order); }
+            catch (Exception e) { AppLog.Warn("音频播放失败：" + e.Message); }
+        };
+
         host.PairingReady += (qrCode, pinCode) => OnUi(() =>
         {
             if (!ReferenceEquals(_host, host)) return;
@@ -608,6 +620,7 @@ public sealed partial class MainWindow : Window
     private void SetSessionButtons(bool wireless)
     {
         var active = _host != null;
+        BackButton.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
         ConnectButton.Content = active && !wireless ? "断开" : "连接手机";
         ConnectButton.IsEnabled = !active || !wireless;
         WirelessButton.Content = active && wireless ? "断开" : "无线连接";
@@ -735,6 +748,7 @@ public sealed partial class MainWindow : Window
         _carInfoSent = false;
 
         DisposePlayer();
+        DisposeAudio();
         _pointers.Clear();
         PinText.Visibility = Visibility.Collapsed;
         QrPanel.Visibility = Visibility.Collapsed;
@@ -789,6 +803,7 @@ public sealed partial class MainWindow : Window
         _carInfoSent = false;
         _pointers.Clear();
         DisposePlayer();
+        DisposeAudio();
 
         PinText.Visibility = Visibility.Collapsed;
         QrPanel.Visibility = Visibility.Collapsed;
@@ -914,6 +929,33 @@ public sealed partial class MainWindow : Window
         public required int Id { get; init; }
         public float X { get; set; }
         public float Y { get; set; }
+    }
+
+    private void DisposeAudio()
+    {
+        var audio = _audioPlayer;
+        _audioPlayer = null;
+        try { audio?.Dispose(); } catch (Exception e) { AppLog.Warn("关闭音频时出错：" + e.Message); }
+    }
+
+    // ---------------------------------------------------------------- 底部返回键
+    // 手机多模态输入的 OpenHarmony 键码：BACK=2。
+
+    private void NavBack_Click(object sender, RoutedEventArgs e) => SendPhoneKey(2);
+
+    private void SendPhoneKey(int keyCode)
+    {
+        var host = _host;
+        if (host == null) return;
+        try
+        {
+            host.KeyDown(keyCode, 0);
+            host.KeyUp(keyCode, 0);
+        }
+        catch (Exception e)
+        {
+            AppLog.Warn($"发送按键 {keyCode} 失败：" + e.Message);
+        }
     }
 
     private void TouchLayer_PointerPressed(object sender, PointerRoutedEventArgs e)
@@ -1153,6 +1195,7 @@ public sealed partial class MainWindow : Window
     private void OnWindowClosed(object sender, WindowEventArgs args)
     {
         DisposePlayer();
+        DisposeAudio();
         var host = _host;
         _host = null;
         var platform = _wirelessPlatform;

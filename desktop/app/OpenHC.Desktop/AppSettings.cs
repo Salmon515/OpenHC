@@ -25,6 +25,9 @@ public sealed class AppSettings
     public double Density { get; set; } = 1.0;
     public bool Touch { get; set; } = true;
 
+    /// <summary>无线连接时在电脑上播放手机声音（目前按 PCM 声明）。</summary>
+    public bool Audio { get; set; } = true;
+
     // ---------------------------------------------------------------- 无线（同一局域网）
 
     /// <summary>电脑和手机共用的 WiFi 名称；留空则用电脑当前连接的 WiFi。</summary>

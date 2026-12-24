@@ -116,15 +116,18 @@
             </Border>
         </Grid>
 
-        <!-- 底栏 -->
+        <!-- 底栏：车型（左） · 返回键（中） · 诊断/日志/全屏（右） -->
         <Grid x:Name="Footer" Grid.Row="3" Padding="14,8" ColumnSpacing="12" Background="Transparent">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
-            <TextBlock x:Name="FooterText" Text="未选择身份文件" FontSize="12" Opacity="0.7"
-                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+            <TextBlock x:Name="FooterText" Grid.Column="0" Text="未选择身份文件" FontSize="12" Opacity="0.7"
+                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis" HorizontalAlignment="Left" />
+            <Button x:Name="BackButton" Grid.Column="1" Content="返回" Click="NavBack_Click"
+                    ToolTipService.ToolTip="手机返回键" VerticalAlignment="Center" Visibility="Collapsed" />
+            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
                 <Button x:Name="DiagnoseButton" Content="诊断" Click="DiagnoseButton_Click"
                         ToolTipService.ToolTip="检查 USB 驱动、libusb 和 UsbNcm 网卡" />
                 <Button x:Name="LogToggleButton" Content="日志" Click="LogToggleButton_Click" />
