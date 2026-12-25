@@ -2,8 +2,7 @@
     x:Class="OpenHC.Desktop.App"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:local="using:OpenHC.Desktop"
-    RequestedTheme="Dark">
+    xmlns:local="using:OpenHC.Desktop">
     <Application.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>

@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
+using Microsoft.Win32;
 using Microsoft.UI.Composition.SystemBackdrops;
 using Microsoft.UI.Input;
 using Microsoft.UI.Windowing;
@@ -57,6 +58,18 @@ public sealed partial class MainWindow : Window
         _settings = AppSettings.Load();
         _pointerMoveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
         _pointerMoveTimer.Tick += (_, _) => FlushPointerMove();
+
+        // 不强制主题：跟随 Windows 的深色/浅色设置，系统切换时刷新标题栏按钮颜色。
+        Root.ActualThemeChanged += (_, _) =>
+        {
+            UpdateTitleBarColors();
+            AppLog.Info($"主题已切换：{Root.ActualTheme}");
+        };
+        Root.Loaded += (_, _) =>
+        {
+            UpdateTitleBarColors();
+            AppLog.Info($"主题：{Root.ActualTheme}（系统深色={IsSystemDarkTheme()}）");
+        };
 
         AppLog.Init();
         AppLog.LogLine += line => DispatcherQueue.TryEnqueue(() => AppendLog(line));
@@ -127,9 +140,8 @@ public sealed partial class MainWindow : Window
             titleBar.ExtendsContentIntoTitleBar = true;
             titleBar.ButtonBackgroundColor = Microsoft.UI.Colors.Transparent;
             titleBar.ButtonInactiveBackgroundColor = Microsoft.UI.Colors.Transparent;
-            titleBar.ButtonHoverBackgroundColor = Windows.UI.Color.FromArgb(0x24, 0xFF, 0xFF, 0xFF);
-            titleBar.ButtonPressedBackgroundColor = Windows.UI.Color.FromArgb(0x34, 0xFF, 0xFF, 0xFF);
             titleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
+            UpdateTitleBarColors();
         }
         catch (Exception e)
         {
@@ -148,6 +160,41 @@ public sealed partial class MainWindow : Window
         {
             AppLog.Warn("Mica 背景不可用：" + e.Message);
         }
+    }
+
+    private void UpdateTitleBarColors()
+    {
+        try
+        {
+            var dark = Root.ActualTheme == ElementTheme.Dark ||
+                       (Root.ActualTheme == ElementTheme.Default && IsSystemDarkTheme());
+            var titleBar = AppWindow.TitleBar;
+            titleBar.ButtonHoverBackgroundColor = dark
+                ? Windows.UI.Color.FromArgb(0x24, 0xFF, 0xFF, 0xFF)
+                : Windows.UI.Color.FromArgb(0x14, 0x00, 0x00, 0x00);
+            titleBar.ButtonPressedBackgroundColor = dark
+                ? Windows.UI.Color.FromArgb(0x34, 0xFF, 0xFF, 0xFF)
+                : Windows.UI.Color.FromArgb(0x24, 0x00, 0x00, 0x00);
+        }
+        catch (Exception e)
+        {
+            AppLog.Warn("更新标题栏颜色失败：" + e.Message);
+        }
+    }
+
+    private static bool IsSystemDarkTheme()
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(
+                @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
+            if (key?.GetValue("AppsUseLightTheme") is int light)
+                return light == 0;
+        }
+        catch
+        {
+        }
+        return Application.Current.RequestedTheme == ApplicationTheme.Dark;
     }
 
     // ---------------------------------------------------------------- 连接流程

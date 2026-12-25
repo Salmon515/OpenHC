@@ -183,3 +183,8 @@ desktop\dist-pair\OpenHC.Desktop.exe --wireless
 - 现象：电脑走网线、WLAN 断开时，`netsh wlan show interfaces` 读不到当前 WiFi；程序兜底给手机 `BSSID=02:00:00:00:00:00 / 5745MHz（信道 149）`，但实际 AP「610」在信道 161 / 5805MHz。手机反复协商数据通道，一直不连 TCP。
 - 修复：电脑没有连接 WiFi 时扫描可见 AP，按设置的 SSID 找真实 BSSID/信道；本地化标签乱码时用「5 GHz 后面那一行的数字」兜底；扫描最多重试 3 次。
 - 验证：日志显示 `BSSID=D4:84:09:E3:A9:CB 信道=161 频率=5805MHz`，手机随后连入 TCP，设备会话、1080p60 视频恢复正常。
+
+### 深色/浅色主题跟随（23:37 前后）
+
+- `App.xaml` 取消固定 `RequestedTheme="Dark"`，改为跟随 Windows 的深色/浅色设置；标题栏按钮的 hover/pressed 颜色按当前主题选择。
+- 监听 `ActualThemeChanged` 实时刷新标题栏；实测系统切到浅色时日志 `主题已切换：Light`，恢复深色时 `主题已切换：Dark`，Mica 与控件同步更新。
