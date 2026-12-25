@@ -188,3 +188,8 @@ desktop\dist-pair\OpenHC.Desktop.exe --wireless
 
 - `App.xaml` 取消固定 `RequestedTheme="Dark"`，改为跟随 Windows 的深色/浅色设置；标题栏按钮的 hover/pressed 颜色按当前主题选择。
 - 监听 `ActualThemeChanged` 实时刷新标题栏；实测系统切到浅色时日志 `主题已切换：Light`，恢复深色时 `主题已切换：Dark`，Mica 与控件同步更新。
+
+### 0.1.4 发布（23:50 前后）
+
+- 汇总 0.1.3 后的改动：跟随 Windows 深色/浅色主题；仓库清理安卓端文件（不影响安装包功能）。
+- 安装包：`OpenHC-Setup-0.1.4-x64.exe`。
