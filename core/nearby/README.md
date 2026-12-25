@@ -1,6 +1,6 @@
 # core:nearby —— 发现与控制通道
 
-手机和车机建立连接的第一层，纯协议逻辑，不碰 USB/蓝牙/网络 API（那些在 `:platform`）。
+手机和车机建立连接的第一层，纯协议逻辑，不碰 USB/蓝牙/网络 API（那些在 `desktop/` 的 Windows 平台层）。
 
 - **carInfo**：车机经 USB 控制传输发给手机的 91 字节结构（TLV 布局、设备 ID 的算法），手机据此切到 USB 网卡模式。
 - **二维码**：无线扫码配对的深链接（`PairingQrCode`）。

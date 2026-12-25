@@ -2,9 +2,8 @@
 
 把华为 HiCar 手机投到 **Windows 电脑**上：电脑上显示手机画面，用鼠标点按/拖动，在电脑上播放手机声音。
 
-这是 OpenHC 的 Windows 桌面版。协议、认证、投屏协商和输入封包复用仓库里纯 Kotlin 的 `core:*`；
-界面和 Windows 平台层用 **C# + WinUI 3**。仓库同时保留安卓车机版的源码与说明：
-见 [README-android.md](README-android.md)。
+这是 [GGBondLab/OpenHC](https://github.com/GGBondLab/OpenHC) 的 Windows 桌面版。协议、认证、投屏协商和输入封包复用纯 Kotlin 的 `core:*`；
+界面和 Windows 平台层用 **C# + WinUI 3**。本仓库只保留 Windows 版本和共享协议核心，不再包含安卓应用代码。
 
 > **状态：实验性。** 已在一台 Windows 11 电脑和一部华为鸿蒙手机上跑通同一 WiFi 下的
 > 无线投屏、鼠标回控、PCM 声音和返回键。有线 USB 链路已经实现，仍待完整真机验证。
@@ -156,12 +155,11 @@ powershell -ExecutionPolicy Bypass -File desktop\installer\build-installer.ps1
 
 - [desktop/README.md](desktop/README.md)：桌面版详细说明、构建、无线/有线排查。
 - [desktop/RUNLOG.md](desktop/RUNLOG.md)：真机联调记录（含视频时间轴、音频、返回键、首次连接超时的排查过程）。
-- [README-android.md](README-android.md)：安卓车机版说明。
 
 ## 上游仓库
 
 本项目的上游是安卓车机版 [GGBondLab/OpenHC](https://github.com/GGBondLab/OpenHC)。
-Windows 桌面版复用其协议核心，并保留安卓端源码与说明（[README-android.md](README-android.md)）。
+Windows 桌面版复用其协议核心；本仓库不再包含安卓应用源码。
 
 ## 许可
 

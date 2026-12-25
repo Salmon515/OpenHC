@@ -27,33 +27,20 @@ java {
     targetCompatibility = JavaVersion.VERSION_1_8
 }
 
-// 输入换算的两个文件不依赖安卓，但同目录下其它文件依赖；编译前单独复制出来。
-val inputSources by tasks.registering(Copy::class) {
-    from("../../platform/src/main/kotlin/io/github/gcbond/openhc/platform/media") {
-        include("TouchMapper.kt", "VideoViewport.kt")
-    }
-    into(layout.buildDirectory.dir("generated/input-sources"))
-}
-
 sourceSets {
     main {
         kotlin.srcDirs(
-            // 协议核心：与安卓版同一份源码。
+            // 协议核心：仓库里的共享 Kotlin 源码。
             file("../../core/common/src/main/kotlin"),
             file("../../core/nearby/src/main/kotlin"),
             file("../../core/auth/src/main/kotlin"),
             file("../../core/dmsdp/src/main/kotlin"),
             file("../../core/hisight/src/main/kotlin"),
             file("../../core/session/src/main/kotlin"),
-            // 桌面桥接层。
+            // 桌面桥接层和输入换算（TouchMapper / VideoViewport）。
             file("src/main/kotlin"),
         )
-        kotlin.srcDir(inputSources)
     }
-}
-
-tasks.named("compileKotlin") {
-    dependsOn(inputSources)
 }
 
 val fatJar by tasks.registering(Jar::class) {
