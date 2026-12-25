@@ -158,6 +158,11 @@ powershell -ExecutionPolicy Bypass -File desktop\installer\build-installer.ps1
 - [desktop/RUNLOG.md](desktop/RUNLOG.md)：真机联调记录（含视频时间轴、音频、返回键、首次连接超时的排查过程）。
 - [README-android.md](README-android.md)：安卓车机版说明。
 
+## 上游仓库
+
+本项目的上游是安卓车机版 [GGBondLab/OpenHC](https://github.com/GGBondLab/OpenHC)。
+Windows 桌面版复用其协议核心，并保留安卓端源码与说明（[README-android.md](README-android.md)）。
+
 ## 许可
 
 桌面版沿用 OpenHC 的 [GPL-3.0-only](LICENSE)。第三方组件与许可见

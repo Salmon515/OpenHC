@@ -215,6 +215,10 @@ powershell -ExecutionPolicy Bypass -File desktop\installer\build-installer.ps1
 - 日志不打印会话密钥、完整设备标识或连接码内容。
 - 主程序不需要管理员常驻；只有发 carInfo/配网卡/防火墙的管理员实例会请求 UAC。
 
+## 上游仓库
+
+安卓车机版原项目：[GGBondLab/OpenHC](https://github.com/GGBondLab/OpenHC)。
+
 ## 许可
 
 桌面版沿用 OpenHC 的 [GPL-3.0-only](../LICENSE)。第三方组件与许可见
